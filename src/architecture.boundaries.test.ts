@@ -628,6 +628,16 @@ describe('architecture boundaries', () => {
     }
   })
 
+  it('routes credential writes and resets through secret-backed settings', () => {
+    const gateway = join(SOURCE_ROOT, 'utils', 'secretStore.ts')
+    const consumers = sourceFiles(SOURCE_ROOT)
+      .filter(file => importsOf(sourceOf(file), file)
+        .some(dependency => resolveProductionModule(file, dependency) === gateway))
+      .map(file => relative(SOURCE_ROOT, file).split('\\').join('/'))
+      .sort()
+    expect(consumers).toEqual(['agent/tools/searchConfig.ts', 'ai/client.ts', 'tts/config.ts'])
+  })
+
   it('keeps outbound request policy in the shared executor', () => {
     // 业务层不得再自行实现超时/重试/传输选择
     for (const relativePath of ['ai/client.ts', 'agent/tools/searchHttp.ts', 'agent/tools/weather.ts', 'tts/api.ts']) {

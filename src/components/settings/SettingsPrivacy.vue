@@ -17,7 +17,9 @@ import {
   STORAGE_SEARCH_CONFIG,
   STORAGE_SESSIONS,
 } from '../../constants'
-import { keychainDelete } from '../../utils/secretStore'
+import { DEFAULT_CONFIG, saveConfigSecure } from '../../ai'
+import { DEFAULT_COSYVOICE_CONFIG, saveCosyVoiceConfigSecure } from '../../tts'
+import { DEFAULT_SEARCH_CONFIG, saveSearchConfigSecure } from '../../agent/tools/searchConfig'
 import { disableFilePersistence } from '../../utils/logger'
 
 const { t } = useI18n()
@@ -100,9 +102,9 @@ async function clearAllData() {
     disableFilePersistence()
     await invoke('reset_all_local_data')
     await Promise.all([
-      keychainDelete('ai_api_key'),
-      keychainDelete('cosyvoice_api_key'),
-      keychainDelete('search_api_key'),
+      saveConfigSecure({ ...DEFAULT_CONFIG, apiKey: '' }),
+      saveCosyVoiceConfigSecure({ ...DEFAULT_COSYVOICE_CONFIG, apiKey: '' }),
+      saveSearchConfigSecure({ ...DEFAULT_SEARCH_CONFIG, apiKey: '' }),
     ])
     localStorage.clear()
     await relaunch()

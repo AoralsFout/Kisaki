@@ -78,6 +78,15 @@ describe('encrypt / decrypt', () => {
 })
 
 describe('resolveStoredSecret', () => {
+  it('本地主密钥丢失时读取密文不会生成替代主密钥', async () => {
+    const { encrypt, resolveStoredSecret } = await import('../crypto')
+    const encoded = await encrypt('test-value')
+    localStorage.removeItem('kisaki-master-key')
+
+    await expect(resolveStoredSecret(encoded, () => false)).resolves.toMatchObject({ key: null })
+    expect(localStorage.getItem('kisaki-master-key')).toBeNull()
+  })
+
   beforeEach(() => {
     localStorage.clear()
   })

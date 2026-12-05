@@ -2,14 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const resolveSecretMock = vi.hoisted(() => vi.fn())
 vi.mock('../../utils/secretStore', () => ({
-  persistSecret: vi.fn(),
-  resolveSecret: resolveSecretMock,
-  keychainDelete: vi.fn(),
   secretStoreGateway: {
     persist: vi.fn(),
     resolve: resolveSecretMock,
     delete: vi.fn(),
-    seal: vi.fn(),
   },
 }))
 
@@ -29,7 +25,7 @@ describe('chat stream tool call deltas', () => {
   beforeEach(() => {
     localStorage.clear()
     resolveSecretMock.mockReset()
-    resolveSecretMock.mockResolvedValue({ key: 'test-key', needsResave: false, storage: 'local' })
+    resolveSecretMock.mockResolvedValue({ key: 'test-key' })
     saveConfig({ baseURL: 'http://localhost/v1', apiKey: 'test-key', model: 'test-model' })
   })
 

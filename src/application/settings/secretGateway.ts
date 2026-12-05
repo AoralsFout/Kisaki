@@ -4,15 +4,21 @@ export type SecretStorage = 'keychain' | 'local'
 
 export interface ResolvedSecret {
   key: string | null
-  needsResave: boolean
-  storage: SecretStorage
+  migration?: 'local-format' | 'prefer-keychain'
   /** 读取失败（瞬时）而非条目缺失；调用方应保留配置等待重试。 */
   readError?: boolean
 }
 
-/** 系统密钥链 + 本地加密回退的端口。 */
+export interface PersistedSecret {
+  value: string
+  storage: SecretStorage
+}
+
+/** 系统密钥链与本地加密回退的端口。 */
 export interface SecretGateway {
-  persist(kind: SecretKind, plaintext: string): Promise<{ value: string; storage: SecretStorage }>
+  /** 密钥链写入失败时可沿用当前有效的本地密文。 */
+  persist(kind: SecretKind, plaintext: string, existingCiphertext?: string): Promise<PersistedSecret>
+  /** 仅读取凭据并判断是否需要重存。 */
   resolve(
     kind: SecretKind,
     stored: string,
@@ -20,6 +26,4 @@ export interface SecretGateway {
     looksPlaintext: (key: string) => boolean,
   ): Promise<ResolvedSecret>
   delete(kind: SecretKind): Promise<void>
-  /** 密钥链不可用时使用的本地加密。 */
-  seal(plaintext: string): Promise<string>
 }

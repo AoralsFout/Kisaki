@@ -43,13 +43,14 @@ function base64ToBytes(b64: string): Uint8Array {
   return bytes
 }
 
-/** 读取（或首次生成）本机主密钥：随机 32 字节，持久化在 localStorage */
-function getMasterSecret(): Uint8Array {
+/** 解密只读取主密钥，加密可以首次生成并持久化主密钥。 */
+function getMasterSecret(createIfMissing: boolean): Uint8Array {
   let raw = ''
   try {
     raw = localStorage.getItem(STORAGE_MASTER_KEY) || ''
   } catch { /* 忽略 */ }
   if (!raw) {
+    if (!createIfMissing) throw new Error('本地主密钥不存在')
     const secret = crypto.getRandomValues(new Uint8Array(32))
     raw = bytesToBase64(secret)
     try {
@@ -60,10 +61,10 @@ function getMasterSecret(): Uint8Array {
 }
 
 /** 用主密钥派生 AES-GCM 密钥（主密钥本身已是高熵随机值，直接导入即可） */
-async function getMasterKey(): Promise<CryptoKey> {
+async function getMasterKey(createIfMissing: boolean): Promise<CryptoKey> {
   return crypto.subtle.importKey(
     'raw',
-    getMasterSecret(),
+    getMasterSecret(createIfMissing),
     { name: 'AES-GCM' },
     false,
     ['encrypt', 'decrypt'],
@@ -107,7 +108,7 @@ async function getLegacyKey(): Promise<CryptoKey> {
  */
 export async function encrypt(plaintext: string): Promise<string> {
   try {
-    const key = await getMasterKey()
+    const key = await getMasterKey(true)
     const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH))
     const encrypted = await crypto.subtle.encrypt(
       { name: 'AES-GCM', iv },
@@ -131,7 +132,7 @@ export async function decrypt(ciphertext: string): Promise<string> {
   if (!ciphertext.startsWith(PREFIX)) {
     throw new Error('不是加密格式')
   }
-  const key = await getMasterKey()
+  const key = await getMasterKey(false)
   const combined = base64ToBytes(ciphertext.slice(PREFIX.length))
   if (combined.length <= IV_LENGTH) {
     throw new Error('密文格式不完整')

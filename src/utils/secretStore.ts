@@ -12,14 +12,10 @@
 import { invoke } from '@tauri-apps/api/core'
 import { createLogger } from './logger'
 import { encrypt, resolveStoredSecret } from './crypto'
-import type { SecretGateway } from '../application/settings/secretGateway'
+import type { PersistedSecret, ResolvedSecret, SecretGateway, SecretKind } from '../application/settings/secretGateway'
 
 const log = createLogger('SecretStore')
 
-/** 各类密钥在密钥链中的条目名（account 字段） */
-export type SecretKind = 'ai_api_key' | 'cosyvoice_api_key' | 'search_api_key'
-
-export type SecretStorage = 'keychain' | 'local'
 
 let _keychainOk: boolean | null = null
 
@@ -37,7 +33,7 @@ async function keychainAvailable(): Promise<boolean> {
 }
 
 /** 写入密钥链；不可用或写入失败返回 false */
-export async function keychainSet(kind: SecretKind, value: string): Promise<boolean> {
+async function keychainSet(kind: SecretKind, value: string): Promise<boolean> {
   if (!(await keychainAvailable())) return false
   try {
     await invoke('secure_store_set', { key: kind, value })
@@ -50,13 +46,13 @@ export async function keychainSet(kind: SecretKind, value: string): Promise<bool
 }
 
 /** 密钥链读取结果：区分「条目确实不存在」与「读取失败（瞬时/不可用）」 */
-export type KeychainGetResult =
+type KeychainGetResult =
   | { status: 'ok'; value: string }
   | { status: 'missing' }   // 条目确实不存在
   | { status: 'error' }     // 读取失败 / 密钥链不可用
 
 /** 从密钥链读取；区分「条目缺失」与「读取失败」，供调用方决定是否破坏性清理配置 */
-export async function keychainGet(kind: SecretKind): Promise<KeychainGetResult> {
+async function keychainGet(kind: SecretKind): Promise<KeychainGetResult> {
   if (!(await keychainAvailable())) return { status: 'error' }
   try {
     const v = await invoke<string | null>('secure_store_get', { key: kind })
@@ -68,7 +64,7 @@ export async function keychainGet(kind: SecretKind): Promise<KeychainGetResult> 
 }
 
 /** 删除密钥链条目（清除配置时调用，尽力而为） */
-export async function keychainDelete(kind: SecretKind): Promise<void> {
+async function keychainDelete(kind: SecretKind): Promise<void> {
   if (!(await keychainAvailable())) return
   try {
     await invoke('secure_store_delete', { key: kind })
@@ -80,7 +76,6 @@ export const secretStoreGateway: SecretGateway = {
   persist: persistSecret,
   resolve: resolveSecret,
   delete: keychainDelete,
-  seal: encrypt,
 }
 
 /**
@@ -88,47 +83,44 @@ export const secretStoreGateway: SecretGateway = {
  * @returns storage='keychain' 时 value 为空串（明文只存密钥链，配置里不留）；
  *          storage='local' 时 value 为本地加密密文。
  */
-export async function persistSecret(
+async function persistSecret(
   kind: SecretKind,
   plaintext: string,
-): Promise<{ value: string; storage: SecretStorage }> {
+  existingCiphertext?: string,
+): Promise<PersistedSecret> {
   if (await keychainSet(kind, plaintext)) {
     return { value: '', storage: 'keychain' }
   }
-  return { value: await encrypt(plaintext), storage: 'local' }
+  return { value: existingCiphertext ?? await encrypt(plaintext), storage: 'local' }
 }
 
 /**
  * 读取密钥（供各配置加载器使用）。
  *
  * - keyStorage==='keychain'：从密钥链取明文；取不到视为凭据丢失（返回 null）。
- * - 否则按旧方案解析本地密文/明文；若密钥链当前可用则顺手迁移到密钥链
- *   （返回 needsResave=true，调用方写入空 apiKey + keyStorage='keychain'）。
+ * - 本地密文或旧明文需要迁移时交由配置仓储安排写入。
  */
-export async function resolveSecret(
+async function resolveSecret(
   kind: SecretKind,
   stored: string,
   storageMarker: 'keychain' | undefined,
   looksPlaintext: (k: string) => boolean,
-): Promise<{ key: string | null; needsResave: boolean; storage: SecretStorage; readError?: boolean }> {
+): Promise<ResolvedSecret> {
   if (storageMarker === 'keychain') {
     const r = await keychainGet(kind)
-    if (r.status === 'ok') return { key: r.value, needsResave: false, storage: 'keychain' }
+    if (r.status === 'ok') return { key: r.value }
     if (r.status === 'error') {
       // 瞬时读取失败：保留 keyStorage 标记，返回 readError 让调用方不清除配置
-      return { key: null, needsResave: false, storage: 'keychain', readError: true }
+      return { key: null, readError: true }
     }
     // 条目确实不存在
     log.error("secret_store.resolve_secret.error", `密钥链中找不到 ${kind}（可能被清理或换机），需要重新配置`, new Error(`密钥链中找不到 ${kind}（可能被清理或换机），需要重新配置`), { kind: kind })
-    return { key: null, needsResave: false, storage: 'keychain' }
+    return { key: null }
   }
 
   const r = await resolveStoredSecret(stored, looksPlaintext)
-  if (r.key === null) return { key: null, needsResave: false, storage: 'local' }
+  if (r.key === null) return { key: null }
 
-  // 本地数据 → 若密钥链可用则迁移
-  if (await keychainSet(kind, r.key)) {
-    return { key: r.key, needsResave: true, storage: 'keychain' }
-  }
-  return { key: r.key, needsResave: r.needsResave, storage: 'local' }
+  if (r.needsResave) return { key: r.key, migration: 'local-format' }
+  return { key: r.key, migration: await keychainAvailable() ? 'prefer-keychain' : undefined }
 }
