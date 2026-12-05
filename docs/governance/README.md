@@ -53,7 +53,7 @@ Rust 侧 `lib.rs` 注册命令、插件和窗口事件。下表列出生产模�
 | Rust 模块 | 主要本地依赖与职责 |
 | --- | --- |
 | `main`、`lib`、`composition_root` | 程序入口与注入。组合根构造应用路径、授权表、执行注册表和语音连接池 |
-| `app_paths`、`path` | 路径定位与受限路径解析的底层能力 |
+| `app_paths`、`path`、`atomic_file` | 路径定位、受限路径解析和文档文件替换的底层能力 |
 | `workspace_grants` | 依赖 `app_paths`，读取并持久化目录授权 |
 | `command`、`fileio`、`backup` | 路径和授权依赖。文件工具还读取执行注册表。检查点备份由 `backup` 管理 |
 | `character`、`pack`、`data`、`sessions` | 应用路径，部分角色入口使用受限路径解析。分别承担角色文件、角色包、用户备份与会话文件 |

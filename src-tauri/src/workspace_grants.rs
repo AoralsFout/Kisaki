@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 
 use crate::app_paths::AppPaths;
+use crate::atomic_file::{self, ReplaceError};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct WorkspaceGrant {
@@ -94,10 +95,10 @@ impl WorkspaceGrants {
         }
         let text =
             serde_json::to_string(grants).map_err(|e| format!("序列化工作目录授权失败: {}", e))?;
-        let tmp = file.with_extension("tmp");
-        fs::write(&tmp, text).map_err(|e| format!("写入工作目录授权失败: {}", e))?;
-        // 与会话持久化相同：直接原子替换，不能先删除旧文件而留下提交失败的丢数据窗口。
-        fs::rename(&tmp, file).map_err(|e| format!("提交工作目录授权失败: {}", e))
+        atomic_file::replace(file, text.as_bytes()).map_err(|error| match error {
+            ReplaceError::Stage(error) => format!("写入工作目录授权失败: {error}"),
+            ReplaceError::Replace(error) => format!("提交工作目录授权失败: {error}"),
+        })
     }
 }
 
@@ -292,34 +293,33 @@ mod tests {
     }
 
     #[test]
-    fn failed_write_does_not_issue_or_revoke_capabilities() {
+    fn failed_replace_does_not_issue_or_revoke_capabilities() {
         let fixture = TempAppPaths::new();
         let root = TempDir::new();
         let grants = WorkspaceGrants::new(fixture.shared_paths());
         let original = grants.grant_from_selection(root.path()).unwrap();
-        let before = fs::read(fixture.paths().workspace_grants_file()).unwrap();
-        let tmp = fixture
-            .paths()
-            .workspace_grants_file()
-            .with_extension("tmp");
-        fs::create_dir(&tmp).unwrap();
+        let file = fixture.paths().workspace_grants_file();
+        let backup = file.with_extension("previous");
+        fs::rename(file, &backup).unwrap();
+        fs::create_dir(file).unwrap();
+
         assert!(grants
             .grant_from_selection(root.path())
             .unwrap_err()
-            .contains("写入工作目录授权失败"));
+            .contains("提交工作目录授权失败"));
         assert!(grants
             .revoke(&original.id)
             .unwrap_err()
-            .contains("写入工作目录授权失败"));
+            .contains("提交工作目录授权失败"));
         assert_eq!(grants.resolve(&original.id).unwrap(), root.path());
-        assert_eq!(
-            fs::read(fixture.paths().workspace_grants_file()).unwrap(),
-            before
-        );
+        assert!(file.is_dir());
+        assert_eq!(fs::read_dir(file.parent().unwrap()).unwrap().count(), 2);
+        fs::remove_dir(file).unwrap();
+        fs::rename(backup, file).unwrap();
         assert!(WorkspaceGrants::new(fixture.shared_paths())
             .resolve(&original.id)
             .is_ok());
-        fs::remove_dir(&tmp).unwrap();
+
         grants.grant_from_selection(root.path()).unwrap();
         assert_eq!(saved_grants(&fixture).len(), 2);
     }
@@ -350,7 +350,7 @@ mod tests {
         let saved = saved_grants(&fixture);
         assert_eq!(saved.len(), 1);
         assert!(saved.contains_key(&successful.id));
-        assert!(!file.with_extension("tmp").exists());
+        assert_eq!(fs::read_dir(file.parent().unwrap()).unwrap().count(), 1);
     }
 
     #[cfg(windows)]

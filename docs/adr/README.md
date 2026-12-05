@@ -12,6 +12,7 @@
 | [0004](0004-conversation-composition-direction.md) | 前端组合根向 ChatStore 注入回合 | 已接受 | 2026-12-06 |
 | [0005](0005-publish-session-after-save.md) | 会话保存成功后发布快照 | 已接受 | 2026-12-06 |
 | [0006](0006-secret-settings-operation-order.md) | 密钥配置在仓储中维护读取与写入顺序 | 已接受 | 2026-12-06 |
+| [0007](0007-atomic-native-document-replacement.md) | 原生文档写入共用同目录原子替换 | 已接受 | 2026-12-06 |
 
 ## 编号约定
 

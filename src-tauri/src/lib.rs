@@ -1,4 +1,5 @@
 mod app_paths;
+mod atomic_file;
 mod backup;
 mod character;
 mod command;

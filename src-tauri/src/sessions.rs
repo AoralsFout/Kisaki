@@ -1,23 +1,14 @@
 //! v2 会话领域文档持久化及其薄命令适配器。
 //!
 //! 写入采用「临时文件 + 原子替换」，避免崩溃时留下半截 JSON。
-//! 前端在非 Tauri 环境（浏览器调试）自动回退到 localStorage。
+//! 非 Tauri 环境的易失内存仓储由前端组合根装配。
 
 use std::fs;
-use std::path::Path;
 use std::sync::Arc;
 
 use crate::app_paths::AppPaths;
 
-/// 原子写入：先写临时文件再替换目标，防止进程中断导致 JSON 损坏。
-fn atomic_write(path: &Path, data: &str) -> Result<(), String> {
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, data).map_err(|e| format!("写入会话临时文件失败: {}", e))?;
-    // fs::rename 在 Unix 上原子；Windows 上 Rust 用 MoveFileEx(REPLACE_EXISTING)，
-    // 可直接覆盖已存在目标。因此不要先 remove 目标——那会留下「旧文件已删、
-    // 新文件未落」的丢数据窗口（进程中断即丢失全部会话）。
-    fs::rename(&tmp, path).map_err(|e| format!("写入会话文件失败: {}", e))
-}
+use crate::atomic_file::{self, ReplaceError};
 
 #[tauri::command]
 pub(crate) fn sessions_v2_load(
@@ -56,7 +47,10 @@ pub(crate) fn save(paths: &AppPaths, data: &str) -> Result<(), String> {
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("创建会话目录失败: {}", e))?;
     }
-    atomic_write(&p, data)
+    atomic_file::replace(&p, data.as_bytes()).map_err(|error| match error {
+        ReplaceError::Stage(error) => format!("写入会话临时文件失败: {error}"),
+        ReplaceError::Replace(error) => format!("写入会话文件失败: {error}"),
+    })
 }
 
 pub(crate) fn clear(paths: &AppPaths) -> Result<(), String> {
@@ -89,10 +83,7 @@ mod tests {
         assert_eq!(load(paths).unwrap().as_deref(), Some(FIRST));
         save(paths, SECOND).unwrap();
         assert_eq!(load(paths).unwrap().as_deref(), Some(SECOND));
-        assert!(
-            !paths.sessions_v2_file().with_extension("json.tmp").exists(),
-            "临时文件应被清理"
-        );
+        assert_eq!(fs::read_dir(paths.sessions_dir()).unwrap().count(), 1);
         clear(paths).unwrap();
         assert_eq!(load(paths).unwrap(), None);
     }
@@ -124,6 +115,29 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_saves_stage_separately_and_publish_complete_bytes() {
+        let fixture = TempAppPaths::new();
+        let paths = fixture.paths();
+        let first = "第一份\n".repeat(65_536);
+        let second = "第二份\n".repeat(65_536);
+        let barrier = std::sync::Barrier::new(2);
+
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                barrier.wait();
+                save(paths, &first).unwrap();
+            });
+            scope.spawn(|| {
+                barrier.wait();
+                save(paths, &second).unwrap();
+            });
+        });
+        let result = load(paths).unwrap().unwrap();
+        assert!(result == first || result == second);
+        assert_eq!(fs::read_dir(paths.sessions_dir()).unwrap().count(), 1);
+    }
+
+    #[test]
     fn load_and_idempotent_clear_leave_legacy_sessions_untouched() {
         let fixture = TempAppPaths::new();
         let paths = fixture.paths();
@@ -141,15 +155,16 @@ mod tests {
     }
 
     #[test]
-    fn failed_temporary_write_preserves_the_last_saved_document() {
+    fn former_shared_temporary_path_does_not_block_save() {
         let fixture = TempAppPaths::new();
         let paths = fixture.paths();
         save(paths, FIRST).unwrap();
-        fs::create_dir(paths.sessions_v2_file().with_extension("json.tmp")).unwrap();
+        let legacy_temporary = paths.sessions_v2_file().with_extension("json.tmp");
+        fs::create_dir(&legacy_temporary).unwrap();
 
-        let error = save(paths, SECOND).unwrap_err();
-        assert!(error.contains("写入会话临时文件失败"), "{error}");
-        assert_eq!(load(paths).unwrap().as_deref(), Some(FIRST));
+        save(paths, SECOND).unwrap();
+        assert!(legacy_temporary.is_dir());
+        assert_eq!(load(paths).unwrap().as_deref(), Some(SECOND));
     }
 
     #[test]
@@ -161,6 +176,7 @@ mod tests {
         let error = save(paths, FIRST).unwrap_err();
         assert!(error.contains("写入会话文件失败"), "{error}");
         assert!(paths.sessions_v2_file().is_dir());
+        assert_eq!(fs::read_dir(paths.sessions_dir()).unwrap().count(), 1);
     }
 
     #[test]
