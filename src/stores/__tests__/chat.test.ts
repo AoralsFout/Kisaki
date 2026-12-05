@@ -10,16 +10,18 @@
  * 随回合编排搬到了 `src/application/conversation/`，断言随之搬到那边各自的测试文件；
  * 本文件不再经 store 的再导出读它们。
  */
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { composeApplication } from '../../compositionRoot'
+import { composeApplication, type ConversationAssembly } from '../../compositionRoot'
 
 // 所有使用 useChatStore 的测试前都需要激活 Pinia。
 // store 已退化为投影 + 命令转发，命令要经组合根装配出的对话对象图；
-// 装配是幂等的，只有第一次真正构建对象图。
+let assembly: ConversationAssembly
+
 beforeEach(async () => {
-  setActivePinia(createPinia())
-  await composeApplication()
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  assembly = await composeApplication(pinia)
 })
 
 // ─── Pinia Store 基础操作 ─────────────────────────────
@@ -69,15 +71,17 @@ describe('ChatStore - 消息管理', () => {
   })
 
   it('assistant 消息记录角色身份快照；无身份来源或 user 消息不记录', async () => {
-    const { useChatStore, setChatCharacterIdentity } = await import('../chat')
-    setChatCharacterIdentity(() => ({ id: 'kisaki', name: 'Kisaki' }))
+    const { useChatStore } = await import('../chat')
+    const character = assembly.ports.character.state()
+    const state = vi.spyOn(assembly.ports.character, 'state')
+    state.mockReturnValue({ ...character, identity: { id: 'kisaki', name: 'Kisaki' } })
     const store = useChatStore()
     store.addMessage('assistant', '回复1')
     expect(store.messages[0].charId).toBe('kisaki')
     expect(store.messages[0].charName).toBe('Kisaki')
 
     // 身份来源返回 null（如角色未加载）：字段缺省，界面回退展示
-    setChatCharacterIdentity(() => null)
+    state.mockReturnValue({ ...character, identity: null })
     store.addMessage('assistant', '回复2')
     expect(store.messages[1].charId).toBeUndefined()
     expect(store.messages[1].charName).toBeUndefined()
@@ -87,7 +91,7 @@ describe('ChatStore - 消息管理', () => {
     expect(store.messages[2].charId).toBeUndefined()
     expect(store.messages[2].charName).toBeUndefined()
 
-    setChatCharacterIdentity(() => null)
+    state.mockRestore()
   })
 
   it('消息包含 id 和 timestamp', async () => {

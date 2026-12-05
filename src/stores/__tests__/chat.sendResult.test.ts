@@ -21,50 +21,31 @@ import {
   type ConversationHarness,
 } from '../../application/conversation/conversationSession.testkit'
 import { ChatContextModelContext } from '../../infrastructure/conversation/chatContextModelContext'
-import type { ConversationAssembly } from '../../compositionRoot'
-
-/**
- * store 经 `conversationAssembly()` 取对话对象图。本文件把它换成一个
- * 「真实 ConversationSession + 假端口」的对象图：回合编排是真的，
- * 外部世界（模型、翻译、会话事实、语音）全部可控。
- */
-const { assemblyRef } = vi.hoisted(() => ({
-  assemblyRef: { current: null as unknown as ConversationAssembly },
-}))
-
-vi.mock('../../compositionRoot', () => ({
-  conversationAssembly: () => {
-    if (!assemblyRef.current) throw new Error('组合根尚未装配对话回合：composeApplication() 未执行')
-    return assemblyRef.current
-  },
-}))
+import { configureChatConversation, useChatStore } from '../chat'
 
 let pinia: Pinia
 let h: ConversationHarness
 
-/** store 在装配之后实例化，且不经全局激活的 Pinia。 */
-async function chatStore() {
-  const { useChatStore } = await import('../chat')
+function chatStore() {
   return useChatStore(pinia)
 }
 
 beforeEach(() => {
   pinia = createPinia()
   h = createConversationHarness()
-  // 除审批用例之外都不授权工作区：与会话事实端口未注入时的旧行为一致。
   h.facts.workspace = null
-  assemblyRef.current = {
+  configureChatConversation(pinia, {
     ports: h.ports,
     session: h.session,
     context: new ChatContextModelContext(),
     approvalGateway: h.toolExecution.gateway,
-  }
+  })
 })
 
 describe('send result contract', () => {
   it('离线时不发模型调用、不留消息，气泡提示网络不可用', async () => {
     h.network.online = false
-    const store = await chatStore()
+    const store = chatStore()
     expect(await store.sendMessage('draft')).toBe(false)
     expect(store.messages).toHaveLength(0)
     expect(store.isProcessing).toBe(false)
@@ -74,7 +55,7 @@ describe('send result contract', () => {
 
   it('模型调用失败时保留已接收的用户消息，气泡带具体错误', async () => {
     h.model.enqueue(() => { throw new Error('connection failed') })
-    const store = await chatStore()
+    const store = chatStore()
     expect(await store.sendMessage('draft')).toBe(false)
     expect(store.messages.some(m => m.role === 'user' && m.text === 'draft')).toBe(true)
     expect(store.messages.filter(m => m.role === 'assistant')).toHaveLength(0)
@@ -85,7 +66,7 @@ describe('send result contract', () => {
 
   it('模型空回复按失败收尾，不产生助手消息', async () => {
     h.model.enqueue({ type: 'done', text: '' })
-    const store = await chatStore()
+    const store = chatStore()
     expect(await store.sendMessage('draft')).toBe(false)
     expect(store.messages.filter(m => m.role === 'assistant')).toHaveLength(0)
     expect(store.isProcessing).toBe(false)
@@ -94,7 +75,7 @@ describe('send result contract', () => {
 
   it('say 交付后按成功收尾，台词与显示文本都进界面列表', async () => {
     h.model.enqueue(sayTurn('say-1', { voice: 'こんにちは', display: '你好' }))
-    const store = await chatStore()
+    const store = chatStore()
     expect(await store.sendMessage('draft')).toBe(true)
     expect(store.messages.map(message => [message.role, message.text])).toEqual([
       ['user', 'draft'],
@@ -106,7 +87,7 @@ describe('send result contract', () => {
   })
 
   it('流式正文立即进入气泡，think 内容不泄漏', async () => {
-    const store = await chatStore()
+    const store = chatStore()
     const snapshots: string[] = []
     h.model.enqueue(request => {
       request.onChunk('<thi'); snapshots.push(store.currentBubbleText)
@@ -124,7 +105,7 @@ describe('send result contract', () => {
   })
 
   it('每个工具轮次都重新隐藏 think 内容', async () => {
-    const store = await chatStore()
+    const store = chatStore()
     const secondTurnSnapshots: string[] = []
     h.model.enqueue(request => {
       request.onChunk('<think>第一轮分析</think>')
@@ -145,7 +126,7 @@ describe('send result contract', () => {
   })
 
   it('say 参数的流式预览早于工具调用完成', async () => {
-    const store = await chatStore()
+    const store = chatStore()
     const snapshots: string[] = []
     h.model.enqueue(request => {
       request.onToolCallDelta([{
@@ -169,7 +150,7 @@ describe('send result contract', () => {
   })
 
   it('交付显示文本后立即解锁输入，不等语音准备', async () => {
-    const store = await chatStore()
+    const store = chatStore()
     const gate = deferred()
     h.translate.handler = async (text, targetLang) => {
       await gate.promise
@@ -189,7 +170,7 @@ describe('send result contract', () => {
   })
 
   it('清空对话会作废仍在准备中的后台语音：不再回填、不再播放', async () => {
-    const store = await chatStore()
+    const store = chatStore()
     const gate = deferred()
     let voiceSignal: AbortSignal | undefined
     h.translate.handler = async (text, targetLang, context) => {
@@ -219,7 +200,7 @@ describe('send result contract', () => {
   })
 
   it('等待文件操作确认时取消会解除等待并清理运行态', async () => {
-    const store = await chatStore()
+    const store = chatStore()
     h.toolExecution.prepare = approvalPolicyOnlyFirstTime(['allow', 'reject']).prepare
     h.model.enqueue({
       type: 'tools',

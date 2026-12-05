@@ -150,6 +150,8 @@ Live2D 角色目录结构：
 | TTS | 阿里云 CosyVoice（WebSocket 流式） |
 | AI | OpenAI 兼容 API |
 
+架构地图、模块依赖和治理进度见 [架构治理](./docs/governance/README.md)。
+
 ## 📄 许可
 
 [MIT](./LICENSE) © AoralsFout

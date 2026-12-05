@@ -5,13 +5,14 @@
  * 而不是静默空转（spec user story 26）。逐轮行为由 conversationSession.test.ts 与 #19 负责。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { SAY_TOOL_NAME } from './domain/tools/say'
 import { ConversationSession, type ConversationSessionPorts } from './application/conversation/conversationSession'
 import type { ConversationModelClient } from './application/conversation/conversationSession'
 import type { ConversationVoiceRequest } from './application/conversation/conversationSession'
 import type { ProtocolToolCall } from './application/conversation/toolCallBatch'
-import { composeApplication, composeConversationAssembly, conversationAssembly } from './compositionRoot'
+import { composeApplication, composeConversationAssembly, type ConversationAssembly } from './compositionRoot'
+import { useChatStore } from './stores/chat'
 import { useSessionStore } from './stores/session'
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }))
@@ -50,27 +51,79 @@ function scriptedModel(): ConversationModelClient {
 }
 
 describe('组合根装配', () => {
+  let pinia: Pinia
+  let assembly: ConversationAssembly
+
   beforeEach(async () => {
-    setActivePinia(createPinia())
+    pinia = createPinia()
+    setActivePinia(pinia)
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
     invokeMock.mockReset()
     invokeMock.mockImplementation((command: string) => {
       if (command === 'sessions_v2_load') return Promise.resolve(null)
       return Promise.resolve()
     })
-    await composeApplication()
+    assembly = await composeApplication(pinia)
   })
 
   it('装配出 11 个端口的对话回合，缺一不可', () => {
-    const assembly = conversationAssembly()
-
     expect(Object.keys(assembly.ports).sort()).toEqual([...PORT_NAMES].sort())
     expect(assembly.session).toBeInstanceOf(ConversationSession)
     for (const name of PORT_NAMES) expect(assembly.ports[name]).toBeTruthy()
   })
 
+  it('同一 Pinia 的并发装配共用结果，取消命令只发往绑定的回合编排器', async () => {
+    const otherPinia = createPinia()
+    const first = composeApplication(otherPinia)
+    const second = composeApplication(otherPinia)
+    expect(first).toBe(second)
+    const other = await first
+    expect(other.session).not.toBe(assembly.session)
+    expect(other.context).not.toBe(assembly.context)
+    expect(invokeMock).not.toHaveBeenCalledWith('sessions_v2_load')
+
+    const cancel = vi.spyOn(assembly.session, 'cancel')
+    const cancelOther = vi.spyOn(other.session, 'cancel')
+    useChatStore(pinia).cancelResponse()
+    expect(cancel).toHaveBeenCalledWith('user-cancelled')
+    expect(cancelOther).not.toHaveBeenCalled()
+  })
+
+  it('重建 ChatStore 时仍使用所属 Pinia 的装配结果', async () => {
+    const previousStore = useChatStore(pinia)
+    previousStore.init()
+    previousStore.$dispose()
+    expect(await composeApplication(pinia)).toBe(assembly)
+
+    const store = useChatStore(pinia)
+    expect(store).not.toBe(previousStore)
+    expect(() => store.cancelResponse()).not.toThrow()
+  })
+
+  it('会话读盘期间切换活动 Pinia，加载完成后只更新所属窗口的 ChatStore', async () => {
+    let finishLoad: (value: null) => void = () => {}
+    const diskRead = new Promise<null>(resolve => { finishLoad = resolve })
+    invokeMock.mockReturnValueOnce(diskRead)
+    const ownLoad = vi.spyOn(useChatStore(pinia), 'loadMessages')
+    const loading = useSessionStore(pinia).init()
+
+    const otherPinia = createPinia()
+    await composeApplication(otherPinia)
+    const otherLoad = vi.spyOn(useChatStore(otherPinia), 'loadMessages')
+    finishLoad(null)
+    await loading
+
+    expect(ownLoad).toHaveBeenCalledTimes(1)
+    expect(otherLoad).not.toHaveBeenCalled()
+  })
+
+  it('缺装配时对话命令立即失败', () => {
+    const chat = useChatStore(createPinia())
+    expect(() => chat.cancelResponse()).toThrow('ChatStore 缺少对话回合装配')
+  })
+
   it('缺任一端口时构造立刻失败，并点出缺的是哪个', () => {
-    const complete = conversationAssembly().ports
+    const complete = assembly.ports
 
     for (const name of PORT_NAMES) {
       const incomplete: Record<string, unknown> = { ...complete }
@@ -81,7 +134,7 @@ describe('组合根装配', () => {
   })
 
   it('端口在但少一个方法时同样失败，不会静默空转', () => {
-    const complete = conversationAssembly().ports
+    const complete = assembly.ports
     // 走原型链：适配器的方法长在原型上，展开赋值会连其余方法一起丢掉。
     const textsWithoutError = Object.create(complete.texts) as Record<string, unknown>
     textsWithoutError.error = undefined
@@ -93,7 +146,7 @@ describe('组合根装配', () => {
 
   it('装配出的对话回合可用：一条 say 回合走完并落进当前会话', async () => {
     const played: ConversationVoiceRequest[] = []
-    const assembly = await composeConversationAssembly({
+    const assembly = await composeConversationAssembly(pinia, {
       model: scriptedModel(),
       translate: { translate: async text => text },
       voice: { play: request => played.push(request), cancel: () => {} },

@@ -1,5 +1,5 @@
 import { computed, ref, watch } from 'vue'
-import { defineStore } from 'pinia'
+import { defineStore, getActivePinia } from 'pinia'
 import { invoke } from '@tauri-apps/api/core'
 import type { ChatMessage } from './chat'
 import { useChatStore } from './chat'
@@ -98,6 +98,8 @@ function toView(snapshot: ConversationSessionSnapshot, workspaceRoot: string | n
 }
 
 export const useSessionStore = defineStore('session', () => {
+  const pinia = getActivePinia()
+  const charStore = useCharacterStore(pinia)
   const sessions = ref<Session[]>([])
   const currentSessionId = ref('')
   const ready = ref(false)
@@ -193,7 +195,6 @@ export const useSessionStore = defineStore('session', () => {
    * 因此「设置后不切会话就关窗」也不会丢。
    */
   async function persistCharacterState(sessionId = currentSessionId.value): Promise<void> {
-    const charStore = useCharacterStore()
     // 恢复过程中角色会先被重置再套用会话外观，中间的过渡值不能写回会话。
     if (restoringCharacter || !service || !charStore.data) return
     const session = sessions.value.find(candidate => candidate.id === sessionId)
@@ -208,7 +209,6 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   async function restoreCharacter(session: Session, checkpoint?: SessionCheckpoint | null): Promise<void> {
-    const charStore = useCharacterStore()
     const checkpointCharacter = checkpoint?.character ?? null
     const characterId = checkpointCharacter?.characterId ?? session.characterId
     restoringCharacter = true
@@ -250,7 +250,6 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   // 外观一变就写回当前会话，这样切走、切回甚至直接关窗都不会丢状态。
-  const charStore = useCharacterStore()
   watch(
     () => [
       charStore.currentId,
@@ -264,7 +263,7 @@ export const useSessionStore = defineStore('session', () => {
 
   function loadCurrentChat(): void {
     const session = currentSession.value
-    useChatStore().loadMessages(
+    useChatStore(pinia).loadMessages(
       session?.messages ?? [],
       session?.modelHistory ?? [],
       session?.summarizedRounds ?? 0,
@@ -302,7 +301,7 @@ export const useSessionStore = defineStore('session', () => {
     await persistCharacterState()
     const created = await runCommand(() => requireService().create({
       title: name?.trim() || nextSessionName(),
-      characterId: useCharacterStore().currentId,
+      characterId: charStore.currentId,
     }))
     loadCurrentChat()
     if (currentSession.value) await restoreCharacter(currentSession.value)
@@ -317,7 +316,7 @@ export const useSessionStore = defineStore('session', () => {
     // 先把当前外观落回原会话，再切：切换过程中 currentSession 已指向目标会话。
     await persistCharacterState(previousId)
     currentSessionId.value = sessionId
-    useChatStore().loadMessages(target.messages, target.modelHistory, target.summarizedRounds)
+    useChatStore(pinia).loadMessages(target.messages, target.modelHistory, target.summarizedRounds)
     try {
       await runCommand(() => requireService().switchTo(sessionId))
       if (currentSession.value) await restoreCharacter(currentSession.value)
@@ -364,7 +363,7 @@ export const useSessionStore = defineStore('session', () => {
   async function bindCurrentCharacter(): Promise<void> {
     const sessionId = currentSessionId.value
     if (!sessionId) return
-    await runCommand(() => requireService().bindCharacter(sessionId, useCharacterStore().currentId))
+    await runCommand(() => requireService().bindCharacter(sessionId, charStore.currentId))
     // 换角色会清空会话记录的外观（旧标签对新角色无意义），随后写回新角色的。
     await persistCharacterState(sessionId)
   }
@@ -403,7 +402,7 @@ export const useSessionStore = defineStore('session', () => {
       await runCommand(() => requireService().acceptUserMessage(
         sessionId,
         accepted,
-        useCharacterStore().currentId || null,
+        charStore.currentId || null,
       ))
       return currentSessionId.value === sessionId
     } catch {
@@ -413,7 +412,6 @@ export const useSessionStore = defineStore('session', () => {
 
   async function beginCheckpoint(sessionId: string, messageId: string): Promise<string> {
     if (sessionId !== currentSessionId.value) throw new Error('Cannot checkpoint a stale session')
-    const charStore = useCharacterStore()
     const look = charStore.getVisualStateSnapshot()
     await runCommand(() => requireService().addCheckpoint(sessionId, {
       id: messageId,
@@ -537,7 +535,7 @@ export const useSessionStore = defineStore('session', () => {
   async function rollbackTo(messageId: string): Promise<boolean> {
     const session = currentSession.value
     if (!session || !session.messages.some(message => message.id === messageId && message.role === 'user')) return false
-    const chatStore = useChatStore()
+    const chatStore = useChatStore(pinia)
     if (chatStore.isProcessing) chatStore.cancelResponse()
     let result
     try {

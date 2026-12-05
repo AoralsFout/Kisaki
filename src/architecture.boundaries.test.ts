@@ -1,7 +1,9 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { dirname, extname, join, relative, resolve } from 'node:path'
 import * as ts from 'typescript'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { parse as parseVue } from 'vue/compiler-sfc'
 
 const SOURCE_ROOT = join(process.cwd(), 'src')
 const DOMAIN_ROOT = join(SOURCE_ROOT, 'domain')
@@ -18,23 +20,129 @@ const FORBIDDEN_DOMAIN_IMPORTS = [
   '/presentation/',
 ]
 
-function sourceFiles(root: string): string[] {
+function collectSourceFiles(root: string): string[] {
   const files: string[] = []
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     const path = join(root, entry.name)
-    if (entry.isDirectory()) files.push(...sourceFiles(path))
-    else if (['.ts', '.tsx', '.vue'].includes(extname(entry.name)) && !entry.name.endsWith('.test.ts')) files.push(path)
+    if (entry.isDirectory() && entry.name !== '__tests__') files.push(...collectSourceFiles(path))
+    else if (entry.isFile() && /\.(?:ts|tsx|vue)$/.test(entry.name) && !/\.(?:d|test|testkit)\.tsx?$/.test(entry.name)) {
+      files.push(path)
+    }
   }
   return files
 }
 
-function importsOf(source: string): string[] {
-  const specifiers = [...source.matchAll(/(?:import|export)\s+(?:type\s+)?(?:[^'\"]+?\s+from\s+)?['\"]([^'\"]+)['\"]/g)]
-    .map(match => match[1])
-  // 动态 import() 没有 from 子句，上面那条正则要求 import 后跟空白，扫不到它；
-  // 少了这一遍，`await import('pinia')` 就能绕过全部规则。
-  for (const match of source.matchAll(/\bimport\s*\(\s*['\"]([^'\"]+)['\"]/g)) specifiers.push(match[1])
+const productionFiles = collectSourceFiles(SOURCE_ROOT).sort()
+const contents = new Map<string, string>()
+
+beforeAll(async () => {
+  // 一次读取源码，所有架构规则复用同一批输入。
+  await Promise.all(productionFiles.map(async file => {
+    contents.set(file, await readFile(file, 'utf8'))
+  }))
+}, 30_000)
+
+function sourceFiles(root: string): string[] {
+  return productionFiles.filter(file => !relative(root, file).startsWith('..'))
+}
+
+function sourceOf(file: string): string {
+  return contents.get(file) ?? readFileSync(file, 'utf8')
+}
+
+function scriptParts(source: string, file: string): { source: string; file: string; external?: string }[] {
+  if (extname(file) !== '.vue') return [{ source, file }]
+  const { descriptor } = parseVue(source, { filename: file, ignoreEmpty: false })
+  return [descriptor.script, descriptor.scriptSetup].flatMap(block => block
+    ? [{ source: block.content, file: file + '.' + (block.lang ?? 'js'), external: block.src }]
+    : [])
+}
+
+function syntaxTree(source: string, file = 'architecture-guard.ts'): ts.SourceFile {
+  return ts.createSourceFile(file, source, ts.ScriptTarget.Latest)
+}
+
+function importsOf(source: string, file = 'architecture-guard.ts'): string[] {
+  const specifiers: string[] = []
+  const add = (value: ts.Node | undefined) => {
+    if (value && ts.isStringLiteralLike(value)) specifiers.push(value.text)
+  }
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) add(node.moduleSpecifier)
+    if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      add(node.moduleReference.expression)
+    }
+    if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) add(node.argument.literal)
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) add(node.arguments[0])
+    ts.forEachChild(node, visit)
+  }
+  for (const part of scriptParts(source, file)) {
+    if (part.external) specifiers.push(part.external)
+    visit(syntaxTree(part.source, part.file))
+  }
   return specifiers
+}
+
+const productionPaths = new Set(productionFiles)
+const configPath = join(process.cwd(), 'tsconfig.json')
+const tsConfig = ts.readConfigFile(configPath, ts.sys.readFile)
+if (tsConfig.error) throw new Error(ts.flattenDiagnosticMessageText(tsConfig.error.messageText, '\n'))
+const { options: compilerOptions, errors: configErrors } = ts.convertCompilerOptionsFromJson(
+  tsConfig.config.compilerOptions,
+  dirname(configPath),
+)
+if (configErrors.length) throw new Error(ts.flattenDiagnosticMessageText(configErrors[0].messageText, '\n'))
+
+const resolutionCache = ts.createModuleResolutionCache(
+  dirname(configPath),
+  file => ts.sys.useCaseSensitiveFileNames ? file : file.toLowerCase(),
+  compilerOptions,
+)
+
+function resolveProductionModule(importer: string, dependency: string): string | undefined {
+  // Vue 单文件组件是 Vite 的源码入口，TypeScript 本身由 vue-tsc 补充解析。
+  if (dependency.startsWith('.') && dependency.endsWith('.vue')) {
+    const target = resolve(dirname(importer), dependency)
+    return productionPaths.has(target) ? target : undefined
+  }
+  const module = ts.resolveModuleName(dependency, importer, compilerOptions, ts.sys, resolutionCache)
+    .resolvedModule
+  if (!module) return
+  const file = resolve(module.resolvedFileName)
+  return productionPaths.has(file) ? file : undefined
+}
+
+function localImportGraph(): Map<string, string[]> {
+  return new Map(productionFiles.map(file => {
+    const dependencies = importsOf(sourceOf(file), file)
+      .map(dependency => resolveProductionModule(file, dependency))
+      .filter((dependency): dependency is string => dependency !== undefined)
+    return [file, dependencies]
+  }))
+}
+
+function findDependencyCycle(graph: ReadonlyMap<string, readonly string[]>): string[] | undefined {
+  const visited = new Set<string>()
+  const stack: string[] = []
+  const active = new Set<string>()
+  function visit(file: string): string[] | undefined {
+    if (active.has(file)) return [...stack.slice(stack.indexOf(file)), file]
+    if (visited.has(file)) return
+    visited.add(file)
+    active.add(file)
+    stack.push(file)
+    for (const target of graph.get(file) ?? []) {
+      const cycle = visit(target)
+      if (cycle) return cycle
+    }
+    stack.pop()
+    active.delete(file)
+  }
+
+  for (const file of graph.keys()) {
+    const cycle = visit(file)
+    if (cycle) return cycle
+  }
 }
 
 type BoundaryLayer = 'tool' | 'application' | 'ai' | 'tool-contract'
@@ -80,7 +188,7 @@ function boundaryViolation(layer: BoundaryLayer, importer: string, specifier: st
 }
 
 function boundaryViolations(layer: BoundaryLayer, importer: string, source: string): string[] {
-  return importsOf(source)
+  return importsOf(source, importer)
     .map(specifier => {
       const reason = boundaryViolation(layer, importer, specifier)
       return reason ? `${relative(SOURCE_ROOT, importer)} -> ${specifier}: ${reason}` : null
@@ -92,18 +200,13 @@ function boundaryViolations(layer: BoundaryLayer, importer: string, source: stri
  * 架构守卫只检查语法树中的标识符和成员调用，不把注释或字符串里的说明文字当成生产路径。
  * 这样新增日志、文档注释或错误文案时，不会误报为旧恢复 API 的重新引入。
  */
-function syntaxTree(source: string): ts.SourceFile {
-  return ts.createSourceFile('architecture-guard.ts', source, ts.ScriptTarget.Latest, true)
-}
-
-function identifiersOf(source: string): Set<string> {
+function identifiersOf(source: string, file = 'architecture-guard.ts'): Set<string> {
   const identifiers = new Set<string>()
-  const tree = syntaxTree(source)
   const visit = (node: ts.Node): void => {
     if (ts.isIdentifier(node)) identifiers.add(node.text)
     ts.forEachChild(node, visit)
   }
-  visit(tree)
+  for (const part of scriptParts(source, file)) visit(syntaxTree(part.source, part.file))
   return identifiers
 }
 
@@ -130,10 +233,37 @@ function memberCallsOf(source: string): string[] {
 }
 
 describe('architecture boundaries', () => {
+  it('prevents cycles between production modules and keeps the composition root at the entry point', () => {
+    const graph = localImportGraph()
+    const cycle = findDependencyCycle(graph)
+    expect(cycle?.map(file => relative(SOURCE_ROOT, file)).join(' -> ')).toBeUndefined()
+
+    const root = join(SOURCE_ROOT, 'compositionRoot.ts')
+    const boot = join(SOURCE_ROOT, 'main.ts')
+    const rootConsumers = [...graph].filter(([, dependencies]) => dependencies.includes(root))
+    expect(rootConsumers.map(([file]) => file)).toEqual([boot])
+  })
+
+  it('reads Vue script types and literal dynamic imports without matching comments', () => {
+    const source = [
+      "<script setup lang='ts'>",
+      "// import './comment'",
+      "import type { State } from './state'",
+      "type Result = import('./result').Result",
+      "const load = () => import('./lazy')",
+      "</script>",
+    ].join('\n')
+    expect(importsOf(source, 'example.vue')).toEqual(['./state', './result', './lazy'])
+    expect(resolveProductionModule(join(SOURCE_ROOT, 'stores', 'chat.ts'), '../compositionRoot.js'))
+      .toBe(join(SOURCE_ROOT, 'compositionRoot.ts'))
+    expect(findDependencyCycle(new Map([['a', ['b']], ['b', ['c']], ['c', ['a']]])))
+      .toEqual(['a', 'b', 'c', 'a'])
+  })
+
   it('keeps tool implementations away from UI stores', () => {
     const violations: string[] = []
     for (const file of sourceFiles(AGENT_ROOT)) {
-      violations.push(...boundaryViolations('tool', file, readFileSync(file, 'utf8')))
+      violations.push(...boundaryViolations('tool', file, sourceOf(file)))
     }
     expect(violations).toEqual([])
   })
@@ -142,7 +272,7 @@ describe('architecture boundaries', () => {
     const violations: string[] = []
     for (const [layer, root] of [['application', APPLICATION_ROOT], ['ai', AI_ROOT]] as const) {
       for (const file of sourceFiles(root)) {
-        violations.push(...boundaryViolations(layer, file, readFileSync(file, 'utf8')))
+        violations.push(...boundaryViolations(layer, file, sourceOf(file)))
       }
     }
     expect(violations).toEqual([])
@@ -152,7 +282,7 @@ describe('architecture boundaries', () => {
     const violations: string[] = []
     const contractRoot = join(DOMAIN_ROOT, 'tools')
     for (const file of sourceFiles(contractRoot)) {
-      violations.push(...boundaryViolations('tool-contract', file, readFileSync(file, 'utf8')))
+      violations.push(...boundaryViolations('tool-contract', file, sourceOf(file)))
     }
     expect(violations).toEqual([])
   })
@@ -202,7 +332,7 @@ describe('architecture boundaries', () => {
   it('keeps the new domain layer independent from frameworks and adapters', () => {
     const violations: string[] = []
     for (const file of sourceFiles(DOMAIN_ROOT)) {
-      const imports = importsOf(readFileSync(file, 'utf8'))
+      const imports = importsOf(sourceOf(file), file)
       for (const dependency of imports) {
         if (FORBIDDEN_DOMAIN_IMPORTS.some(forbidden => dependency.includes(forbidden))) {
           violations.push(`${relative(SOURCE_ROOT, file)} -> ${dependency}`)
@@ -224,7 +354,7 @@ describe('architecture boundaries', () => {
     ]
     const violations: string[] = []
     for (const file of sourceFiles(APPLICATION_ROOT)) {
-      const imports = importsOf(readFileSync(file, 'utf8'))
+      const imports = importsOf(sourceOf(file), file)
       for (const dependency of imports) {
         if (forbidden.some(candidate => dependency.includes(candidate))) {
           violations.push(`${relative(SOURCE_ROOT, file)} -> ${dependency}`)
@@ -272,7 +402,7 @@ describe('architecture boundaries', () => {
     const forbidden = ['exportSnapshot', 'importSnapshot', 'ChatContextSnapshot']
     const violations: string[] = []
     for (const file of sourceFiles(SOURCE_ROOT)) {
-      const identifiers = identifiersOf(readFileSync(file, 'utf8'))
+      const identifiers = identifiersOf(sourceOf(file), file)
       for (const name of forbidden) {
         if (identifiers.has(name)) violations.push(`${relative(SOURCE_ROOT, file)} -> ${name}`)
       }
@@ -326,7 +456,7 @@ describe('architecture boundaries', () => {
     const violations: string[] = []
 
     for (const file of sourceFiles(SOURCE_ROOT)) {
-      for (const dependency of importsOf(readFileSync(file, 'utf8'))) {
+      for (const dependency of importsOf(sourceOf(file), file)) {
         if (!dependency.startsWith('.')) continue
         const resolved = resolve(dirname(file), dependency).toLowerCase()
         if (legacyModules.has(resolved)) violations.push(`${relative(SOURCE_ROOT, file)} -> ${dependency}`)
@@ -418,7 +548,7 @@ describe('architecture boundaries', () => {
     for (const file of sourceFiles(SOURCE_ROOT)) {
       const path = relative(SOURCE_ROOT, file).replace(/\\/g, '/')
       if (path.startsWith('tts/') || path.startsWith('application/tts/')) continue
-      const source = readFileSync(file, 'utf8')
+      const source = sourceOf(file)
       if (/\b(?:speakTextStreaming|cancelSpeak)\s*\(/.test(source)) violations.push(path)
     }
     expect(violations).toEqual([])
@@ -445,7 +575,7 @@ describe('architecture boundaries', () => {
       const files = sourceFiles(join(SOURCE_ROOT, 'tts', directory))
       expect(files.length).toBeGreaterThan(0)
       for (const file of files) {
-        const source = readFileSync(file, 'utf8')
+        const source = sourceOf(file)
         expect(source).not.toContain('/stores/')
         expect(source).not.toMatch(/from 'pinia'/)
       }
@@ -480,7 +610,7 @@ describe('architecture boundaries', () => {
     const violations: string[] = []
     for (const file of sourceFiles(SOURCE_ROOT)) {
       if (file.endsWith(join('infrastructure', 'settings', 'localSettingsStore.ts'))) continue
-      const source = readFileSync(file, 'utf8')
+      const source = sourceOf(file)
       if (/addEventListener\(\s*'storage'/.test(source)) violations.push(relative(SOURCE_ROOT, file))
     }
     expect(violations).toEqual([])
@@ -524,7 +654,7 @@ describe('architecture boundaries', () => {
     const violations: string[] = []
     for (const file of sourceFiles(SOURCE_ROOT)) {
       const path = relative(SOURCE_ROOT, file).replace(/\\/g, '/')
-      const source = readFileSync(file, 'utf8')
+      const source = sourceOf(file)
       // agent/index.ts 只是定义，组合根是唯一的调用点
       if (/\binitTools\(\)/.test(source) && path !== 'agent/index.ts' && path !== 'compositionRoot.ts') {
         violations.push(path)

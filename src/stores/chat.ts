@@ -17,14 +17,13 @@
  * 调试日志沿用本仓库的分级惯例：trace 记函数出入口，debug 记状态变更，
  * 回合内部的细粒度日志已随编排一起搬到 ConversationSession。
  */
-import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { defineStore, getActivePinia, type Pinia } from 'pinia'
+import { onScopeDispose, ref } from 'vue'
 import { isConfigValid, loadConfig } from '../ai'
 import type { ChatContextInspection, ChatInputPayload, ContextStats, ImageAttachment } from '../ai'
 import type { ToolDefinition } from '../domain/tools/contracts'
-import { conversationAssembly, type ConversationAssembly } from '../compositionRoot'
 import { assembleRoundToolList } from '../application/conversation/roundToolList'
-import type { ApprovalDecision, ApprovalRequest } from '../application/tools/approvalGateway'
+import type { ApprovalDecision, ApprovalGateway, ApprovalRequest } from '../application/tools/approvalGateway'
 import {
   isConversationRunActive,
   isConversationRunUsingTools,
@@ -33,10 +32,12 @@ import {
 import type {
   ConversationMessageEvent,
   ConversationProjection,
+  ConversationSession,
+  ConversationSessionPorts,
   ConversationToolActivity,
 } from '../application/conversation/conversationSession'
 import { createLogger } from '../utils/logger'
-import type { ModelContextMessage } from '../domain/conversation/events'
+import type { ModelContextMessage, ModelHistoryStats } from '../domain/conversation/events'
 
 const log = createLogger('ChatStore')
 
@@ -83,15 +84,29 @@ export interface CurrentContextInspection extends ChatContextInspection {
   }
 }
 
-/** 角色身份来源：由组合根注入（避免 store 直接依赖 Pinia 角色状态） */
-let characterIdentity: (() => { id: string; name: string } | null) | null = null
+/** 组合根提供给对话界面的依赖。 */
+interface ChatStoreConversation {
+  readonly session: Pick<ConversationSession, 'send' | 'cancel' | 'projection' | 'subscribe' | 'subscribeMessages'>
+  readonly context: {
+    reset(): void
+    setSystemPrompt(prompt: string, voiceLang?: string, displayLang?: string, render?: 'illustration' | 'live2d'): void
+    loadModelProjection(projection: readonly ModelContextMessage[], stats: ModelHistoryStats): void
+    inspect(tools: readonly ToolDefinition[]): ChatContextInspection
+  }
+  readonly ports: Pick<ConversationSessionPorts, 'session' | 'character' | 'tools'>
+  readonly approvalGateway: Pick<ApprovalGateway, 'subscribe' | 'resolve' | 'rejectPending'>
+}
 
-/** 由组合根注入角色身份读取函数；assistant 消息落库时记录身份快照。 */
-export function setChatCharacterIdentity(getter: () => { id: string; name: string } | null): void {
-  characterIdentity = getter
+const bindings = new WeakMap<Pinia, ChatStoreConversation>()
+
+/** 将对话协作者绑定到当前窗口的 Pinia，允许 Store 按需创建和重建。 */
+export function configureChatConversation(pinia: Pinia, dependencies: ChatStoreConversation): void {
+  if (bindings.has(pinia)) throw new Error('ChatStore 已装配对话回合')
+  bindings.set(pinia, dependencies)
 }
 
 export const useChatStore = defineStore('chat', () => {
+  const pinia = getActivePinia()
   // ── 投影派生：唯一写入点是 applyProjection ─────────────
   /** 回合计状态。 */
   const conversationRunState = ref<ConversationRunState>('idle')
@@ -145,17 +160,17 @@ export const useChatStore = defineStore('chat', () => {
   let toolHideTimer: ReturnType<typeof setTimeout> | null = null
   /** 最近一次投影里的工具活动 id，用来判断是否有新活动出现。 */
   let knownActivityIds: string[] = []
-  /** 投影、消息与批准订阅的退订函数；装配一次之后长期有效。 */
   let unsubscribes: (() => void)[] = []
 
-  /**
-   * 组合根装配出的对话对象图；首次取用时建立三条订阅。
-   *
-   * 订阅推迟到真正需要回合状态的那一刻：界面组件可能早于装配被挂载，
-   * 而此刻缺装配会由 conversationAssembly() 显式抛错，而不是静默空转。
-   */
-  function conversation(): ConversationAssembly {
-    const assembly = conversationAssembly()
+  onScopeDispose(() => {
+    for (const unsubscribe of unsubscribes) unsubscribe()
+    if (toolHideTimer !== null) clearTimeout(toolHideTimer)
+  })
+
+  /** 首次需要回合状态时订阅投影、消息事实和批准网关。 */
+  function conversation(): ChatStoreConversation {
+    const assembly = pinia && bindings.get(pinia)
+    if (!assembly) throw new Error('ChatStore 缺少对话回合装配：组合根未注入')
     if (unsubscribes.length === 0) {
       unsubscribes = [
         assembly.session.subscribe(applyProjection),
@@ -256,7 +271,9 @@ export const useChatStore = defineStore('chat', () => {
     log.sensitiveDebug("chat_store.message_sensitive.debug", `[${_fn}] 消息片段`, { fn: _fn, id, role, text_slice: text.slice(0, 60) })
 
     // assistant 消息记录当时的角色身份快照；旧会话数据无此字段，界面按当前角色回退
-    const identity = role === 'assistant' ? characterIdentity?.() ?? null : null
+    const identity = role === 'assistant' && pinia
+      ? bindings.get(pinia)?.ports.character.state().identity
+      : null
     messages.value.push({
       id,
       role,

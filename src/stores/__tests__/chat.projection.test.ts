@@ -14,51 +14,39 @@ import {
   type ConversationHarness,
 } from '../../application/conversation/conversationSession.testkit'
 import { ChatContextModelContext } from '../../infrastructure/conversation/chatContextModelContext'
-import type { ConversationAssembly } from '../../compositionRoot'
-import type { useChatStore as UseChatStore } from '../chat'
+import { configureChatConversation, useChatStore } from '../chat'
 
 /** 工具活动列表的淡出时长；与 store 内的常量同值。 */
 const TOOL_ACTIVITY_FADE_MS = 5000
 
-const { assemblyRef } = vi.hoisted(() => ({
-  assemblyRef: { current: null as unknown as ConversationAssembly },
-}))
-
-vi.mock('../../compositionRoot', () => ({
-  conversationAssembly: () => {
-    if (!assemblyRef.current) throw new Error('组合根尚未装配对话回合：composeApplication() 未执行')
-    return assemblyRef.current
-  },
-}))
-
 let pinia: Pinia
 let h: ConversationHarness
-type ChatStore = ReturnType<typeof UseChatStore>
+let context: ChatContextModelContext
 
-/** 把一段回合编排接到 store 上；返回的 harness 供用例驱动模型与观察端口。 */
-function assemble(harness: ConversationHarness): void {
-  assemblyRef.current = {
-    ports: harness.ports,
-    session: harness.session,
-    context: new ChatContextModelContext(),
-    approvalGateway: harness.toolExecution.gateway,
-  }
+function chatStore() {
+  return useChatStore(pinia)
 }
 
-async function chatStore(): Promise<ChatStore> {
-  const { useChatStore } = await import('../chat')
-  return useChatStore(pinia)
+function configure(harness: ConversationHarness) {
+  configureChatConversation(pinia, {
+    ports: harness.ports,
+    session: harness.session,
+    context,
+    approvalGateway: harness.toolExecution.gateway,
+  })
+  return chatStore()
 }
 
 beforeEach(() => {
   pinia = createPinia()
   h = createConversationHarness()
-  assemble(h)
+  context = new ChatContextModelContext()
+  configure(h)
 })
 
 describe('ChatStore 作为投影', () => {
   it('把会话投影逐字段写进响应式状态，派生量由回合计状态得出', async () => {
-    const store = await chatStore()
+    const store = chatStore()
     const duringToolTurn: { processing: boolean; usingTools: boolean }[] = []
     h.toolExecution.prepare = async call => {
       duringToolTurn.push({ processing: store.isProcessing, usingTools: store.isUsingTools })
@@ -89,7 +77,7 @@ describe('ChatStore 作为投影', () => {
   it('工具活动列表：新活动点亮，回合自然结束后 5 秒淡出', async () => {
     vi.useFakeTimers()
     try {
-      const store = await chatStore()
+      const store = chatStore()
       h.model.enqueue(actionTurn('read_file'))
       h.model.enqueue(sayTurn('say-after-tool', { display: '完成' }))
 
@@ -105,7 +93,7 @@ describe('ChatStore 作为投影', () => {
   })
 
   it('空的活动列表立即隐藏，不留淡出计时', async () => {
-    const store = await chatStore()
+    const store = chatStore()
     h.model.enqueue(sayTurn('say-1', { display: '你好' }))
 
     expect(await store.sendMessage('hi')).toBe(true)
@@ -116,7 +104,7 @@ describe('ChatStore 作为投影', () => {
 
 describe('ChatStore 作为命令转发者', () => {
   it('sendMessage 把输入原样交给会话', async () => {
-    const store = await chatStore()
+    const store = chatStore()
     const send = vi.spyOn(h.session, 'send')
     h.model.enqueue(sayTurn('say-1', { display: '你好' }))
 
@@ -125,7 +113,7 @@ describe('ChatStore 作为命令转发者', () => {
   })
 
   it('用户动作各自转发为一条带原因的取消', async () => {
-    const store = await chatStore()
+    const store = chatStore()
     const cancel = vi.spyOn(h.session, 'cancel')
 
     store.cancelResponse()
@@ -147,18 +135,18 @@ describe('ChatStore 作为命令转发者', () => {
       { role: 'assistant', content: '历史回复' },
     ]
     h.facts.modelSummarizedRounds = 3
-    const store = await chatStore()
+    const store = chatStore()
 
     store.refreshModelContext()
 
-    const messages = assemblyRef.current.context.messages([])
+    const messages = context.messages([])
     expect(messages.map(message => message.content)).toContain('时间线里的历史')
     expect(messages.map(message => message.content)).toContain('历史回复')
-    expect(assemblyRef.current.context.stats().summarizedRounds).toBe(3)
+    expect(context.stats().summarizedRounds).toBe(3)
   })
 
   it('模型配置刷新保留人格重设，同时取消进行中的回合并隐藏气泡', async () => {
-    const store = await chatStore()
+    const store = chatStore()
     const cancel = vi.spyOn(h.session, 'cancel')
 
     store.setSystemPrompt('当前人格', 'ja-JP', 'zh-CN', 'illustration')
@@ -168,7 +156,7 @@ describe('ChatStore 作为命令转发者', () => {
     expect(cancel).toHaveBeenLastCalledWith('model-context-refreshed')
     expect(store.showBubble).toBe(false)
     expect(store.currentBubbleText).toBe('')
-    const system = assemblyRef.current.context.messages([])[0]
+    const system = context.messages([])[0]
     expect(system.role).toBe('system')
     expect(system.content).toContain('当前人格')
     expect(store.inspectContext().persona).toMatchObject({
@@ -179,7 +167,7 @@ describe('ChatStore 作为命令转发者', () => {
   })
 
   it('返回值映射：取消算已接受，触达轮次上限不算', async () => {
-    const store = await chatStore()
+    const store = chatStore()
     h.model.enqueue(sayTurn('say-1', { display: '你好' }))
     const sending = store.sendMessage('hi')
     store.cancelResponse()
@@ -188,9 +176,9 @@ describe('ChatStore 作为命令转发者', () => {
     // 轮次上限：模型一直调工具、始终不交付回复。
     // 换一个 Pinia 才能拿到重新订阅到新会话的 store 实例。
     const limited = createConversationHarness({ maxToolTurns: 1 })
-    assemble(limited)
     pinia = createPinia()
-    const limitedStore = await chatStore()
+    context = new ChatContextModelContext()
+    const limitedStore = configure(limited)
     limited.model.enqueue(actionTurn('read_file'))
     expect(await limitedStore.sendMessage('hi')).toBe(false)
     expect(limitedStore.messages.filter(message => message.role === 'assistant')).toHaveLength(0)

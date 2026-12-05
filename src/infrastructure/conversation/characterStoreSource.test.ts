@@ -1,4 +1,4 @@
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { loadCharacterJsonMock } = vi.hoisted(() => ({ loadCharacterJsonMock: vi.fn() }))
@@ -40,7 +40,7 @@ async function storeWithCharacter() {
 }
 
 function source() {
-  return new CharacterStoreSource(new CharacterStoreToolRuntimePort())
+  return new CharacterStoreSource(new CharacterStoreToolRuntimePort(getActivePinia()!))
 }
 
 describe('CharacterStoreSource', () => {

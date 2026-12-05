@@ -1,19 +1,8 @@
 /**
- * 组合根：显式安装所有跨模块服务与监听器，并构造对话切片与会话切片的对象图。
- *
- * 各模块不再在加载时或自己的函数体里自行接线：installer 与适配器的构造、以及
- * 端口到 store 的注入，全部声明在本文件的三个导出函数里 —— composeApplication()
- * 装 installer 并装配对话对象图，composeConversationAssembly() 是对话对象图的唯一
- * 构造点，assembleSessionService() 是会话持久化适配器的唯一选择点（含真机/内存兜底）。
- * 因此「谁被装配、装配了几次」可以从这一处读出来。
- *
- * 「在组合根声明」不等于「在 composeApplication() 的这一刻构造」：该函数早于
- * main.ts 安装 Pinia，也早于凭据预热，因此
- *  - 依赖 Pinia store 的端口延迟到首次调用才解析（见 SessionStoreChatSessionPort）；
- *  - 会话持久化必须等主窗口调 init() 才发生（每个窗口都会执行本函数，只有主窗口
- *    该创建或载入会话文档），故以装配工厂的形式交给 SessionStore 调用，
- *    见 assembleSessionService。
+ * 组合根负责安装每个窗口的监听器，并把对话与会话的协作者交给对应的 Store。
+ * 对话对象图按 Pinia 实例装配。会话文件在调用 SessionStore.init() 时读取。
  */
+import type { Pinia } from 'pinia'
 import { createLogger } from './utils/logger'
 import type { ApprovalGateway } from './application/tools/approvalGateway'
 import type {
@@ -50,8 +39,8 @@ export type ConversationPortOverrides = Partial<Omit<ConversationSessionPorts, '
   context?: ChatContextModelContext
 }
 
-let composed = false
-let conversation: ConversationAssembly | null = null
+const applicationAssemblies = new WeakMap<Pinia, Promise<ConversationAssembly>>()
+let windowServicesInstalled = false
 
 /**
  * 装配对话切片的完整对象图。
@@ -60,6 +49,7 @@ let conversation: ConversationAssembly | null = null
  * 端口缺一即由 ConversationSession 构造失败，不会静默空转。
  */
 export async function composeConversationAssembly(
+  pinia: Pinia,
   overrides: ConversationPortOverrides = {},
 ): Promise<ConversationAssembly> {
   const [
@@ -96,7 +86,7 @@ export async function composeConversationAssembly(
     import('./infrastructure/conversation/sessionStoreChatSessionPort'),
   ])
 
-  const sessionPort = overrides.session ?? new SessionStoreChatSessionPort()
+  const sessionPort = overrides.session ?? new SessionStoreChatSessionPort(pinia)
   const context = overrides.context ?? new ChatContextModelContext(
     undefined,
     compaction => {
@@ -125,7 +115,7 @@ export async function composeConversationAssembly(
     })
   })
 
-  const characterRuntime = new CharacterStoreToolRuntimePort()
+  const characterRuntime = new CharacterStoreToolRuntimePort(pinia)
   const ports: ConversationSessionPorts = {
     model: overrides.model ?? new AiModelClient(),
     translate: overrides.translate ?? new AiConversationTranslator(),
@@ -141,12 +131,6 @@ export async function composeConversationAssembly(
   }
 
   return { ports, session: new ConversationSession(ports), context, approvalGateway }
-}
-
-/** 组合根装配出的对话对象图；composeApplication() 尚未跑过时显式失败。 */
-export function conversationAssembly(): ConversationAssembly {
-  if (!conversation) throw new Error('组合根尚未装配对话回合：composeApplication() 未执行')
-  return conversation
 }
 
 /**
@@ -189,19 +173,28 @@ export async function assembleSessionService(inputs: SessionServiceInputs): Prom
   }
 }
 
-/** 幂等：重复调用（热更新、多入口）不会叠加监听器。 */
-export async function composeApplication(): Promise<void> {
-  if (composed) return
-  composed = true
+/** 同一 Pinia 的并发调用等待同一份装配。 */
+export function composeApplication(pinia: Pinia): Promise<ConversationAssembly> {
+  const existing = applicationAssemblies.get(pinia)
+  if (existing) return existing
 
+  const pending = initializeApplication(pinia).catch(error => {
+    applicationAssemblies.delete(pinia)
+    throw error
+  })
+  applicationAssemblies.set(pinia, pending)
+  return pending
+}
+
+async function initializeApplication(pinia: Pinia): Promise<ConversationAssembly> {
   const [
     { initTools },
     { installLocalSettingsBridge },
     { installMotionPreferenceSync },
     { installTtsPlaybackTelemetry },
-    { setChatCharacterIdentity },
+    { configureChatConversation },
     { setSessionServiceFactory },
-    { useCharacterStore },
+    conversation,
   ] = await Promise.all([
     import('./agent'),
     import('./infrastructure/settings/localSettingsStore'),
@@ -209,23 +202,19 @@ export async function composeApplication(): Promise<void> {
     import('./tts/orchestrator'),
     import('./stores/chat'),
     import('./stores/session'),
-    import('./stores/character'),
+    composeConversationAssembly(pinia),
   ])
 
-  initTools()
-  installLocalSettingsBridge()
-  installMotionPreferenceSync()
-  installTtsPlaybackTelemetry()
+  if (!windowServicesInstalled) {
+    initTools()
+    installLocalSettingsBridge()
+    installMotionPreferenceSync()
+    installTtsPlaybackTelemetry()
+    windowServicesInstalled = true
+  }
 
-  // 会话持久化的选择：真机优先、内存兜底，SessionStore 只消费装配结果。
   setSessionServiceFactory(assembleSessionService)
-  // 角色身份来源：assistant 消息落库时记录 { id, name } 快照。
-  setChatCharacterIdentity(() => {
-    const character = useCharacterStore()
-    return character.data ? { id: character.currentId, name: character.name } : null
-  })
-
-  conversation = await composeConversationAssembly()
-
+  configureChatConversation(pinia, conversation)
   log.debug('composition.ready.debug', '应用组合完成')
+  return conversation
 }

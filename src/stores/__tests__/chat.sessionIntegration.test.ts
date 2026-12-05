@@ -25,7 +25,8 @@ describe('ChatStore and SessionStore v2 integration', () => {
   let saved: SessionDocument | null
 
   beforeEach(async () => {
-    setActivePinia(createPinia())
+    const pinia = createPinia()
+    setActivePinia(pinia)
     localStorage.clear()
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
     saved = null
@@ -39,7 +40,7 @@ describe('ChatStore and SessionStore v2 integration', () => {
     })
     request.mockReset()
     // 旧回合路径仍由 ChatStore 驱动，但它消费的 ChatSessionPort 现在由组合根注入。
-    await composeApplication()
+    await composeApplication(pinia)
   })
 
   it('commits user, tool protocol, result, and assistant reply to one timeline', async () => {

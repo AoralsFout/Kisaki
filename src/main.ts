@@ -39,10 +39,11 @@ async function loadRootComponent(): Promise<Component> {
 
 async function bootstrap() {
   // 先安装跨模块服务与监听器，再挂载界面，避免首帧依赖尚未就绪。
-  await composeApplication()
+  const pinia = createPinia()
+  await composeApplication(pinia)
   const RootComponent = await loadRootComponent()
   const app = createApp(RootComponent)
-  app.use(createPinia())
+  app.use(pinia)
   app.use(i18n)
   app.config.errorHandler = (error, _instance, info) => {
     void log.fatal("vue.unhandled_error", "Vue 组件未处理异常", error, { info })

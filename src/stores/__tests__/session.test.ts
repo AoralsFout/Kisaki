@@ -48,12 +48,13 @@ function useTauriDocument(saved: SessionDocument | null = null): { saves: Sessio
 
 describe('SessionStore v2 projection facade', () => {
   beforeEach(async () => {
-    setActivePinia(createPinia())
+    const pinia = createPinia()
+    setActivePinia(pinia)
     invokeMock.mockReset()
     localStorage.clear()
     // 真机 / 内存仓储的选择与 SessionApplicationService 的构造都在组合根；
     // store 只消费装配结果，因此测试也必须经组合根装配。
-    await composeApplication()
+    await composeApplication(pinia)
   })
 
   it('creates and persists only a strict v2 document on first launch', async () => {

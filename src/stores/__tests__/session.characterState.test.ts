@@ -108,7 +108,8 @@ async function start(preferredId: string) {
 
 describe('session character look', () => {
   beforeEach(async () => {
-    setActivePinia(createPinia())
+    const pinia = createPinia()
+    setActivePinia(pinia)
     invokeMock.mockReset()
     vi.clearAllMocks()
     vi.mocked(listCharacterSummaries).mockResolvedValue([
@@ -119,7 +120,7 @@ describe('session character look', () => {
       id === 'miku' ? { ...miku } : { ...kisaki }
     ))
     // 会话服务的装配由组合根注入；store 不再自己选仓储。
-    await composeApplication()
+    await composeApplication(pinia)
   })
 
   it('restores the look a session was left in when switching back to it', async () => {
