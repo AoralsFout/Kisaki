@@ -45,7 +45,7 @@ function handleSelect(id: string) {
           </div>
         </div>
 
-        <div ref="listRef" class="char-list">
+        <div ref="listRef" class="char-list ui-scrollbar ui-scrollbar-legacy-compact">
           <button
             v-for="character in charStore.characterDisplayList"
             :key="character.id"
@@ -145,14 +145,6 @@ function handleSelect(id: string) {
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-.char-list::-webkit-scrollbar {
-  width: 4px;
-}
-.char-list::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 4px;
 }
 
 .char-item {

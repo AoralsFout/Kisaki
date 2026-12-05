@@ -126,7 +126,7 @@ function handleEditKeydown(e: KeyboardEvent, id: string) {
         </div>
 
         <!-- 会话列表 -->
-        <div class="session-list">
+        <div class="session-list ui-scrollbar ui-scrollbar-legacy-compact">
           <div v-if="sessionStore.sessionList.length === 0" class="empty-hint">
             {{ t('session.empty') }}
           </div>
@@ -307,15 +307,6 @@ function handleEditKeydown(e: KeyboardEvent, id: string) {
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-.session-list::-webkit-scrollbar {
-  width: 4px;
-}
-
-.session-list::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 4px;
 }
 
 .empty-hint {

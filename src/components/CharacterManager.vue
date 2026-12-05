@@ -206,7 +206,7 @@ async function exportPack() {
     <div v-else class="editor-view">
       <div class="editor-left">
         <div class="editor-sticky"><div class="editor-topbar"><button class="btn-back" @click="backToList">{{ t('common.back') }}</button><input :value="draft?.name" class="editor-name-input" :placeholder="editingId" :aria-label="t('character.mgr.nameLabel')" @input="handleNameInput(($event.target as HTMLInputElement).value)" /><div class="editor-actions"><button class="btn-icon-btn" :class="{ active: !previewCollapsed }" :aria-pressed="!previewCollapsed" :title="t('character.mgr.previewToggle')" @click="previewCollapsed = !previewCollapsed"><i class="fas" :class="previewCollapsed ? 'fa-eye' : 'fa-eye-slash'"></i></button><button class="btn-save-top" :class="{ dirty }" :disabled="saving" @click="savePage"><i v-if="dirty" class="fas fa-floppy-disk"></i> {{ saving ? t('safety.saving') : t('character.mgr.saveBtn') }}</button><button class="btn-export" :disabled="packWorkflow.busy" @click="exportPack" :title="t('character.mgr.exportTitle')"><i class="fas fa-file-export"></i></button><button class="btn-delete" :disabled="isDeleting" @click="showDeleteConfirm = true" :title="t('character.mgr.deleteTitle')"><i class="fas fa-trash-can"></i></button></div></div><div class="editor-status"><span v-if="saveMsg" class="save-msg"><i class="fas fa-check-circle"></i> {{ saveMsg }}</span><span v-if="saveError" class="save-err" role="alert" data-selectable><i class="fas fa-xmark-circle"></i> {{ saveError }}</span></div></div>
-        <div class="editor-body">
+        <div class="editor-body ui-scrollbar">
           <section class="mgr-section"><h3 class="mgr-label"><i class="fas fa-id-badge"></i> {{ t('character.mgr.groupBasic') }}</h3><div class="form-group"><label class="lang-label">{{ t('character.mgr.descLabel') }}</label><input :value="draft?.description" class="form-input" :placeholder="t('character.mgr.descPlaceholder')" @input="handleDescriptionInput(($event.target as HTMLInputElement).value)" /></div><p class="mgr-desc"><i class="fas fa-fingerprint"></i> ID: {{ editingId }}</p></section>
           <section class="mgr-section"><h3 class="mgr-label"><i class="fas fa-pencil"></i> {{ t('character.mgr.groupPersona') }}</h3><textarea :value="draft?.prompt" class="mgr-textarea" rows="8" @input="handlePromptInput(($event.target as HTMLTextAreaElement).value)"></textarea></section>
           <section class="mgr-section"><h3 class="mgr-label"><i class="fas fa-images"></i> {{ t('character.mgr.groupAppearance') }}</h3><CharacterAppearanceEditor v-if="draft" :character-id="editingId" :render="draft.render" :draft="appearanceDraft" :manifest="live2dManifest" :manifest-error="live2dManifestError" :file-port="ports.appearanceFiles" :bust-image-cache="ports.bustImageCache" :image-url="charStore.getImageUrl" :pick-live2d-model="pickModelFolder" :live2d-port="ports.live2d" :load-live2d-manifest="model => ports.loadLive2dManifest(editingId, { live2d: { ...(draft?.live2d ?? { model }), model } })" preview-target="#character-illustration-preview" @edit="handleAppearanceEdit" @live2d-manifest-loaded="live2dManifest = $event; live2dManifestError = ''" @file-operation-error="saveError = $event" /></section>
@@ -225,8 +225,7 @@ async function exportPack() {
 .mgr-header { margin-bottom: 16px; }
 .section-title { font-size: 20px; font-weight: 700; margin: 0 0 4px; padding: 16px 16px 0; color: var(--c-text); }
 .editor-view { display: flex; height: 100%; gap: 0; }
-.editor-left { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 16px; overflow: hidden; height: 100%; box-sizing: border-box; scrollbar-width: none; }
-.editor-left::-webkit-scrollbar { display: none; }
+.editor-left { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 16px; overflow: hidden; height: 100%; box-sizing: border-box; }
 .editor-sticky { position: sticky; top: 0; z-index: 10; background: var(--c-panel); padding: 14px 0 12px; flex-shrink: 0; }
 .editor-name-input { flex: 1; min-width: 0; padding: 6px 10px; font-size: var(--fs-body); font-weight: 600; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--c-text); outline: none; transition: border-color 0.15s, background 0.15s; }
 .editor-name-input:hover { background: var(--c-hover); }
@@ -243,10 +242,6 @@ async function exportPack() {
 .btn-save-top:hover { opacity: 0.85; }
 .btn-save-top.dirty { background: var(--c-ok); }
 .editor-body { flex: 1; overflow-y: auto; padding-top: 12px; padding-bottom: 16px; }
-.editor-body::-webkit-scrollbar { width: 6px; }
-.editor-body::-webkit-scrollbar-track { background: transparent; }
-.editor-body::-webkit-scrollbar-thumb { background: var(--c-border); border-radius: 3px; }
-.editor-body::-webkit-scrollbar-thumb:hover { background: var(--c-border-strong); }
 .illustration-preview-host { display: flex; min-width: 0; flex-shrink: 0; }
 .illustration-preview-host.collapsed { display: none; }
 .l2d-preview-panel { width: clamp(240px, 30vw, 340px); min-width: 0; flex-shrink: 0; background: var(--c-bg); border-left: 1px solid var(--c-border); }

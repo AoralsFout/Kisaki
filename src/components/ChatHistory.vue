@@ -319,7 +319,7 @@ watch(expanded, async (v) => {
   <div v-if="visible" ref="historyRef"
     :class="['chat-history', { expanded, 'session-switching': sessionSwitching, 'latest-overflowing': latestOverflowing }]"
     data-pet-solid @wheel="onWheel">
-    <div ref="listRef" class="message-list">
+    <div ref="listRef" class="message-list ui-scrollbar ui-scrollbar-legacy-compact ui-scrollbar-light">
       <div v-for="msg in chat.messages" :key="msg.id" class="history-item">
         <!-- 头部：角色/时间 + 回档（用户消息） -->
         <div class="item-header">
@@ -450,15 +450,6 @@ watch(expanded, async (v) => {
   overflow-y: auto;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 52px);
   mask-image: linear-gradient(to bottom, transparent 0, #000 52px);
-}
-
-.message-list::-webkit-scrollbar {
-  width: 4px;
-}
-
-.message-list::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.15);
-  border-radius: 4px;
 }
 
 /* ---- 单条消息：单列占满宽度的浅色气泡 ---- */

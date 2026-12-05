@@ -653,7 +653,7 @@ function onWheel() {
     </div>
 
     <!-- ===== 日志列表 ===== -->
-    <div ref="logListRef" class="log-list" @scroll="handleScroll" @wheel="onWheel">
+    <div ref="logListRef" class="log-list ui-scrollbar" @scroll="handleScroll" @wheel="onWheel">
       <!-- 空态 -->
       <div v-if="filteredEntries.length === 0 && !historyLoading" class="empty-state">
         <i class="fas fa-inbox empty-icon"></i>
@@ -970,19 +970,6 @@ function onWheel() {
   overflow-y: auto;
   padding: 4px 0;
   user-select: text;
-}
-
-.log-list::-webkit-scrollbar {
-  width: 6px;
-}
-
-.log-list::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.log-list::-webkit-scrollbar-thumb {
-  background: var(--c-border);
-  border-radius: 3px;
 }
 
 /* 空态 */

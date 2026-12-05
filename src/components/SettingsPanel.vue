@@ -179,7 +179,7 @@ function closeWindow() {
 
     <div class="layout">
       <!-- 左侧导航（按使用体验 / 连接与能力 / 维护与帮助分组） -->
-      <nav class="sidebar" :aria-label="t('settings.title')">
+      <nav class="sidebar ui-scrollbar" :aria-label="t('settings.title')">
         <template v-for="group in visibleGroups" :key="group.key">
           <div class="nav-group-title">{{ t(`settings.nav.groups.${group.key}`) }}</div>
           <button v-for="tab in group.tabs" :key="tab" :class="['nav-item', { active: activeTab === tab }]"
@@ -191,7 +191,7 @@ function closeWindow() {
       </nav>
 
       <!-- 右侧内容 -->
-      <main :class="['content', { 'content-flush': activeTab === 'character' }]">
+      <main :class="['content', 'ui-scrollbar', { 'content-flush': activeTab === 'character' }]">
         <SettingsGeneral v-if="activeTab === 'general'" />
         <SettingsApi ref="editor" v-if="activeTab === 'api'" />
         <SettingsSearch ref="editor" v-if="activeTab === 'search'" />
@@ -341,27 +341,6 @@ function closeWindow() {
   border: 1px solid var(--c-border);
   background: var(--c-panel);
   border-radius: 24px 0px 0px 0px;
-}
-
-.content::-webkit-scrollbar,
-.sidebar::-webkit-scrollbar {
-  width: 6px;
-}
-
-.content::-webkit-scrollbar-track,
-.sidebar::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.content::-webkit-scrollbar-thumb,
-.sidebar::-webkit-scrollbar-thumb {
-  background: var(--c-border);
-  border-radius: 3px;
-}
-
-.content::-webkit-scrollbar-thumb:hover,
-.sidebar::-webkit-scrollbar-thumb:hover {
-  background: var(--c-border-strong);
 }
 
 @media (max-width: 720px) {
