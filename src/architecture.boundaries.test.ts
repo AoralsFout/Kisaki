@@ -10,15 +10,7 @@ const DOMAIN_ROOT = join(SOURCE_ROOT, 'domain')
 const AGENT_ROOT = join(SOURCE_ROOT, 'agent')
 const APPLICATION_ROOT = join(SOURCE_ROOT, 'application')
 const AI_ROOT = join(SOURCE_ROOT, 'ai')
-const FORBIDDEN_DOMAIN_IMPORTS = [
-  'vue',
-  'pinia',
-  '@tauri-apps/',
-  '/stores/',
-  '/components/',
-  '/infrastructure/',
-  '/presentation/',
-]
+const DOMAIN_FRAMEWORK_IMPORT = /^(?:vue(?:-i18n)?(?:$|\/)|pinia(?:$|\/)|@(?:vue|tauri-apps)\/)/
 
 function collectSourceFiles(root: string): string[] {
   const files: string[] = []
@@ -99,17 +91,22 @@ const resolutionCache = ts.createModuleResolutionCache(
   compilerOptions,
 )
 
-function resolveProductionModule(importer: string, dependency: string): string | undefined {
-  // Vue 单文件组件是 Vite 的源码入口，TypeScript 本身由 vue-tsc 补充解析。
-  if (dependency.startsWith('.') && dependency.endsWith('.vue')) {
-    const target = resolve(dirname(importer), dependency)
-    return productionPaths.has(target) ? target : undefined
-  }
-  const module = ts.resolveModuleName(dependency, importer, compilerOptions, ts.sys, resolutionCache)
+function resolveProjectModule(importer: string, dependency: string): string | undefined {
+  // Vite 查询参数只影响资源加载方式，依赖仍指向同一个文件。
+  const specifier = dependency.split('?', 1)[0]
+  const module = ts.resolveModuleName(specifier, importer, compilerOptions, ts.sys, resolutionCache)
     .resolvedModule
-  if (!module) return
-  const file = resolve(module.resolvedFileName)
-  return productionPaths.has(file) ? file : undefined
+  if (module && !module.isExternalLibraryImport) return resolve(module.resolvedFileName)
+  // Vue、样式及其他交给 Vite 的资源可通过显式路径引用。
+  if (specifier.startsWith('.')) {
+    const target = resolve(dirname(importer), specifier)
+    if (ts.sys.fileExists(target)) return target
+  }
+}
+
+function resolveProductionModule(importer: string, dependency: string): string | undefined {
+  const target = resolveProjectModule(importer, dependency)
+  return target && productionPaths.has(target) ? target : undefined
 }
 
 function localImportGraph(): Map<string, string[]> {
@@ -278,6 +275,10 @@ describe('architecture boundaries', () => {
     expect(importsOf(source, 'example.vue')).toEqual(['./state', './result', './lazy'])
     expect(resolveProductionModule(join(SOURCE_ROOT, 'stores', 'chat.ts'), '../compositionRoot.js'))
       .toBe(join(SOURCE_ROOT, 'compositionRoot.ts'))
+    expect(resolveProductionModule(join(DOMAIN_ROOT, 'tools', 'contracts.ts'), '../../components/Character.vue?raw'))
+      .toBe(join(SOURCE_ROOT, 'components', 'Character.vue'))
+    expect(resolveProjectModule(join(DOMAIN_ROOT, 'tools', 'contracts.ts'), '../../utils/logSchema.generated'))
+      .toBe(join(SOURCE_ROOT, 'utils', 'logSchema.generated.d.ts'))
     expect(findDependencyCycle(new Map([['a', ['b']], ['b', ['c']], ['c', ['a']]])))
       .toEqual(['a', 'b', 'c', 'a'])
   })
@@ -351,12 +352,14 @@ describe('architecture boundaries', () => {
     )).toHaveLength(1)
   })
 
-  it('keeps the new domain layer independent from frameworks and adapters', () => {
+  it('keeps the domain independent from other local layers and UI frameworks', () => {
     const violations: string[] = []
     for (const file of sourceFiles(DOMAIN_ROOT)) {
-      const imports = importsOf(sourceOf(file), file)
-      for (const dependency of imports) {
-        if (FORBIDDEN_DOMAIN_IMPORTS.some(forbidden => dependency.includes(forbidden))) {
+      if (extname(file) === '.vue') violations.push(relative(SOURCE_ROOT, file))
+      for (const dependency of importsOf(sourceOf(file), file)) {
+        const target = resolveProjectModule(file, dependency)
+        const leavesDomain = target !== undefined && relative(DOMAIN_ROOT, target).startsWith('..')
+        if (leavesDomain || DOMAIN_FRAMEWORK_IMPORT.test(dependency)) {
           violations.push(`${relative(SOURCE_ROOT, file)} -> ${dependency}`)
         }
       }

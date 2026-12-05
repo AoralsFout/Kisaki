@@ -5,7 +5,7 @@
  * 并执行本轮工具输出图片的数量与体积上限。
  */
 import type { ToolResult } from '../../domain/tools/contracts'
-import type { ImageAttachment } from '../../ai/types'
+import type { ConversationImage } from '../../domain/conversation/modelMessageContent'
 
 /** 单轮工具输出图片的请求级上限，由 ConversationSession 的可调参数给出。 */
 export interface ToolImageLimits {
@@ -22,7 +22,7 @@ export type ToolActivityStatus = 'running' | 'done' | 'error' | 'skipped'
  */
 export function collectToolImages(
   result: ToolResult,
-  collected: ImageAttachment[],
+  collected: ConversationImage[],
   limits: ToolImageLimits,
 ): boolean {
   let rejected = false

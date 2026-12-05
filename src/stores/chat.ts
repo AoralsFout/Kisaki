@@ -20,7 +20,8 @@
 import { defineStore, getActivePinia, type Pinia } from 'pinia'
 import { onScopeDispose, ref } from 'vue'
 import { isConfigValid, loadConfig } from '../ai'
-import type { ChatContextInspection, ChatInputPayload, ContextStats, ImageAttachment } from '../ai'
+import type { ChatContextInspection, ChatInputPayload, ContextStats } from '../ai'
+import type { ConversationImage } from '../domain/conversation/modelMessageContent'
 import type { ToolDefinition } from '../domain/tools/contracts'
 import { assembleRoundToolList } from '../application/conversation/roundToolList'
 import type { ApprovalDecision, ApprovalGateway, ApprovalRequest } from '../application/tools/approvalGateway'
@@ -53,7 +54,7 @@ export interface ChatMessage {
   /** 角色母语台词（say 的 voice），用于 transcript 展示与持久化修订。 */
   voice?: string
   /** 用户本轮发送的图片；仅用户消息使用。 */
-  images?: ImageAttachment[]
+  images?: ConversationImage[]
   timestamp: number
   /** 消息发出时的角色身份快照（assistant 消息）；旧数据缺失时由界面回退当前角色名 */
   charId?: string
@@ -261,7 +262,7 @@ export const useChatStore = defineStore('chat', () => {
     text: string,
     thinking?: string,
     voice?: string,
-    images?: ImageAttachment[],
+    images?: ConversationImage[],
     messageId?: string,
   ): string {
     const _fn = 'addMessage'

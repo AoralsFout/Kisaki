@@ -5,7 +5,6 @@ import type {
   CharacterLookSnapshot,
   ContextCompacted,
   ConversationEvent,
-  ConversationImage,
   ConversationSessionSnapshot,
   ModelContextMessage,
   RecordedToolCall,
@@ -14,7 +13,8 @@ import type {
   UiTranscriptMessage,
   UserMessageAccepted,
 } from './events'
-import { normalizeToolResult } from '../../utils/toolResult'
+import { createModelMessageContent, type ConversationImage } from './modelMessageContent'
+import { normalizeToolResult } from './toolResult'
 import { createSyntheticSayCall, SAY_ACKNOWLEDGED, SAY_TOOL_NAME } from '../tools/say'
 
 export interface CreateSessionOptions {
@@ -47,20 +47,6 @@ function clone<T>(value: T): T {
 type SayProjection = {
   assistantIndex: number
   callIndex: number
-}
-
-function userModelContent(
-  text: string,
-  images: readonly ConversationImage[],
-): ModelContextMessage['content'] {
-  if (images.length === 0) return text
-  return [
-    { type: 'text', text },
-    ...images.map(image => ({
-      type: 'image_url' as const,
-      image_url: { url: image.dataUrl, detail: 'auto' as const },
-    })),
-  ]
 }
 
 function assertNonEmpty(value: string, field: string): void {
@@ -506,7 +492,7 @@ export class SessionAggregate {
       switch (event.type) {
         case 'user-message-accepted':
           pendingSayCalls.length = 0
-          context.push({ role: 'user', content: userModelContent(event.text, event.images) })
+          context.push({ role: 'user', content: createModelMessageContent(event.text, event.images) })
           break
         case 'assistant-tool-calls-produced': {
           const assistantIndex = context.length

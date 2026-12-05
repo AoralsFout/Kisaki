@@ -14,7 +14,8 @@ import {
   MAX_TOTAL_IMAGE_BYTES,
   validateImageFiles,
 } from '../ai'
-import type { ChatInputPayload, ImageAttachment, ImageValidationError } from '../ai'
+import type { ChatInputPayload, ImageValidationError } from '../ai'
+import type { ConversationImage } from '../domain/conversation/modelMessageContent'
 
 const { t } = useI18n()
 
@@ -55,7 +56,7 @@ const inputRef = ref<HTMLTextAreaElement | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const containerRef = ref<HTMLElement | null>(null)
 let previousFocus: HTMLElement | null = null
-type Draft = { text: string; images: ImageAttachment[]; error: string; adding: boolean; sending: boolean }
+type Draft = { text: string; images: ConversationImage[]; error: string; adding: boolean; sending: boolean }
 const drafts = reactive(new Map<string, Draft>())
 drafts.set(props.draftKey, { text: props.modelValue, images: [], error: '', adding: false, sending: false })
 const draft = computed(() => {

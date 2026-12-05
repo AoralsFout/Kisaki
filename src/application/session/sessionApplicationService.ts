@@ -1,13 +1,13 @@
 import type {
   AssistantMessageCommitted,
   CharacterLookSnapshot,
-  ConversationImage,
   ConversationSessionSnapshot,
   RecordedToolCall,
   SessionCheckpoint,
   SessionDocument,
   ToolExecutionCompleted,
 } from '../../domain/conversation/events'
+import type { ConversationImage } from '../../domain/conversation/modelMessageContent'
 import {
   SessionAggregate,
   type ClearedConversationResult,

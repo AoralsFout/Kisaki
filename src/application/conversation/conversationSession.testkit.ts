@@ -12,10 +12,11 @@ import { ConversationSession } from './conversationSession'
 
 import type { ContextStats } from '../../ai/context'
 import type { ToolCharacterRuntimePort } from '../../domain/tools/ports'
-import type { ChatMessage as ConversationModelMessage, ImageAttachment } from '../../ai/types'
+import type { ChatMessage as ConversationModelMessage } from '../../ai/types'
 import type { ToolCall, ToolCatalogContext, ToolDefinition, ToolResult } from '../../domain/tools/contracts'
 import type { ToolExecutionContext, ToolExecutionPolicy } from '../../domain/tools/ports'
-import type { ConversationImage, ModelContextMessage, ModelHistoryCompaction, ModelHistoryStats } from '../../domain/conversation/events'
+import type { ModelContextMessage, ModelHistoryCompaction, ModelHistoryStats } from '../../domain/conversation/events'
+import type { ConversationImage } from '../../domain/conversation/modelMessageContent'
 import type { CommitAssistantMessage, ReviseAssistantMessage } from './assistantMessageCoordinator'
 import type {
   ConversationApprovalListener,
@@ -106,7 +107,7 @@ export function actionTurn(name: string, id = `action-${name}`): RawModelTurn {
 }
 
 /** 一张工具输出图片；体积可调，用来触发单轮图片上限。 */
-export function toolImage(id: string, size = 1024): ImageAttachment {
+export function toolImage(id: string, size = 1024): ConversationImage {
   return { id, name: `${id}.png`, mimeType: 'image/png', size, dataUrl: `data:image/png;base64,${id}` }
 }
 

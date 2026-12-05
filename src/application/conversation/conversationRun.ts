@@ -1,4 +1,5 @@
-import type { ConversationImage, RecordedToolCall } from '../../domain/conversation/events'
+import type { RecordedToolCall } from '../../domain/conversation/events'
+import type { ConversationImage } from '../../domain/conversation/modelMessageContent'
 import type { ProtocolToolCall } from './toolCallBatch'
 
 export type ConversationRunState =

@@ -1,15 +1,9 @@
+import type { ConversationImage, ModelContextContent } from './modelMessageContent'
+
 /**
  * 对话领域事件是权威的持久化历史。
  * UI 消息与模型协议消息都只是这条时间线的投影。
  */
-
-export interface ConversationImage {
-  id: string
-  name: string
-  mimeType: string
-  size: number
-  dataUrl: string
-}
 
 export interface RecordedToolCall {
   id: string
@@ -122,12 +116,6 @@ export interface SessionDocument {
   currentSessionId: string
   sessions: ConversationSessionSnapshot[]
 }
-
-/** 发给模型的多模态正文。领域层只描述协议形状，不依赖 AI 适配器。 */
-export type ModelContextContent = string | Array<
-  | { type: 'text'; text: string }
-  | { type: 'image_url'; image_url: { url: string; detail: 'auto' } }
->
 
 export interface UiTranscriptMessage {
   id: string

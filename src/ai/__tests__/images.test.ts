@@ -5,13 +5,13 @@ import {
   MAX_TOTAL_IMAGE_BYTES,
   validateImageFiles,
 } from '../images'
-import type { ImageAttachment } from '../types'
+import type { ConversationImage } from '../../domain/conversation/modelMessageContent'
 
 function fakeFile(name: string, type: string, size: number): File {
   return { name, type, size } as File
 }
 
-function existing(size: number): ImageAttachment {
+function existing(size: number): ConversationImage {
   return { id: 'existing', name: 'old.png', mimeType: 'image/png', dataUrl: 'data:image/png;base64,AA==', size }
 }
 

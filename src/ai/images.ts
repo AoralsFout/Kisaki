@@ -1,4 +1,4 @@
-import type { ImageAttachment } from './types'
+import type { ConversationImage } from '../domain/conversation/modelMessageContent'
 
 export const MAX_IMAGE_COUNT = 4
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -24,7 +24,7 @@ export interface ImageValidationResult {
  */
 export function validateImageFiles(
   files: Iterable<File>,
-  existing: readonly ImageAttachment[] = [],
+  existing: readonly ConversationImage[] = [],
 ): ImageValidationResult {
   const accepted: File[] = []
   let error: ImageValidationError | undefined
@@ -68,7 +68,7 @@ function readAsDataUrl(file: File): Promise<string> {
 }
 
 /** 把浏览器 File 转为可预览、可直接发送给兼容 API 的附件。 */
-export async function createImageAttachment(file: File): Promise<ImageAttachment> {
+export async function createImageAttachment(file: File): Promise<ConversationImage> {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
     name: file.name || `clipboard-${Date.now()}.png`,

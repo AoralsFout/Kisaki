@@ -21,6 +21,7 @@ import type {
   SessionCheckpoint,
   ModelHistoryCompaction,
 } from '../domain/conversation/events'
+import type { ConversationImage } from '../domain/conversation/modelMessageContent'
 import { SessionAggregate } from '../domain/conversation/sessionAggregate'
 import { createLogger } from '../utils/logger'
 
@@ -394,7 +395,7 @@ export const useSessionStore = defineStore('session', () => {
     sessionId: string
     messageId: string
     text: string
-    images: Array<{ id: string; name: string; mimeType: string; size: number; dataUrl: string }>
+    images: ConversationImage[]
   }): Promise<boolean> {
     const { sessionId, ...accepted } = message
     if (sessionId !== currentSessionId.value) return false

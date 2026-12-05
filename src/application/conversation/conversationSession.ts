@@ -25,11 +25,10 @@ import type { AssistantMessageEvent } from './assistantMessageCoordinator'
 import type { ContextStats } from '../../ai/context'
 import type {
   ChatMessage as ConversationModelMessage,
-  ImageAttachment,
   ToolCallData,
 } from '../../ai/types'
 import type { ToolCall, ToolCatalogContext, ToolDefinition, ToolResult } from '../../domain/tools/contracts'
-import type { ConversationImage } from '../../domain/conversation/events'
+import type { ConversationImage } from '../../domain/conversation/modelMessageContent'
 import type { ToolCharacterCapabilities, ToolCharacterData } from '../../domain/tools/contracts'
 import type { ToolCharacterRuntimePort } from '../../domain/tools/ports'
 import type { ToolExecutionCoordinator } from '../tools/toolExecutionCoordinator'
@@ -1166,7 +1165,7 @@ export class ConversationSession {
   private async executeActionBatch(environment: RoundEnvironment, batch: ToolCallBatch) {
     const { round } = environment
     if (batch.actions.length > 0) this.coordinator.transition(round.requestId, 'executing-tools')
-    const toolImages: ImageAttachment[] = []
+    const toolImages: ConversationImage[] = []
     const result = await executeToolCallBatch(
       batch.actions,
       call => this.executeWithPolicy(environment, call),

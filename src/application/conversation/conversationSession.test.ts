@@ -29,7 +29,7 @@ import {
   type ConversationHarness,
 } from './conversationSession.testkit'
 
-import type { ConversationImage } from '../../domain/conversation/events'
+import type { ConversationImage } from '../../domain/conversation/modelMessageContent'
 
 /** 让已经排队的微任务与定时器先跑完，再断言后台副作用的最终结果。 */
 function flushPending(): Promise<void> {

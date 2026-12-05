@@ -1,3 +1,5 @@
+import type { ConversationImage } from '../domain/conversation/modelMessageContent'
+
 /** AI 配置 */
 export interface AIConfig {
   /** API 地址（兼容 OpenAI 格式） */
@@ -18,18 +20,9 @@ export interface AIConfig {
 /** 消息角色 */
 export type MessageRole = 'system' | 'user' | 'assistant' | 'tool'
 
-/** 可随用户消息发送给图像识别模型的本地图片。 */
-export interface ImageAttachment {
-  id: string
-  name: string
-  mimeType: string
-  dataUrl: string
-  size: number
-}
-
 export interface ChatInputPayload {
   text: string
-  images: ImageAttachment[]
+  images: ConversationImage[]
 }
 
 /** OpenAI 兼容的多模态消息内容。 */

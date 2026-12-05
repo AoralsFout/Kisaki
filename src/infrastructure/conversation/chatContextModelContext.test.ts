@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ChatContext } from '../../ai/context'
 import type { ChatMessage } from '../../ai/types'
 import type { ToolDefinition } from '../../domain/tools/contracts'
-import type { ConversationImage } from '../../domain/conversation/events'
+import type { ConversationImage } from '../../domain/conversation/modelMessageContent'
 import { SessionAggregate } from '../../domain/conversation/sessionAggregate'
 import type { ModelContextMessage } from '../../domain/conversation/events'
 import type { ProtocolToolCall } from '../../application/conversation/toolCallBatch'
@@ -104,6 +104,31 @@ describe('ChatContextModelContext', () => {
       && message.tool_call_id === SAY_CALL.id
       && message.content === '工具结果')).toBe(true)
     expect(messages.some(message => message.role === 'user' && Array.isArray(message.content))).toBe(true)
+  })
+
+  it('实时与恢复请求保留同一组用户图片的顺序和编码', () => {
+    const images = [IMAGE, { ...IMAGE, id: 'img-2', dataUrl: 'data:image/png;base64,AQ==' }]
+    const session = SessionAggregate.create({ id: 'session', title: '会话', now: 1 })
+    session.acceptUserMessage({ eventId: 'evt-1', occurredAt: 2 }, {
+      messageId: 'user-1',
+      text: '比较这两张',
+      images,
+    })
+
+    const live = new ChatContextModelContext()
+    live.addUserMessage('比较这两张', images)
+    const restored = new ChatContextModelContext()
+    restored.loadModelProjection(SessionAggregate.restore(session.snapshot()).projectModelContext())
+
+    const expected = [
+      { role: 'user', content: [
+        { type: 'text', text: '比较这两张' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==', detail: 'auto' } },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,AQ==', detail: 'auto' } },
+      ] },
+    ]
+    expect(live.messages([]).filter(message => message.role === 'user')).toEqual(expected)
+    expect(restored.messages([]).filter(message => message.role === 'user')).toEqual(expected)
   })
 
   it('stats() 就是底层上下文的统计', () => {

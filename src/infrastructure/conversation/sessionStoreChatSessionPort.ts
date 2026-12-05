@@ -9,7 +9,8 @@
 import type { Pinia } from 'pinia'
 import type { ChatSessionPort } from '../../application/conversation/chatSessionPort'
 import type { CommitAssistantMessage, ReviseAssistantMessage } from '../../application/conversation/assistantMessageCoordinator'
-import type { ConversationImage, ModelContextMessage, ModelHistoryCompaction, ModelHistoryStats, RecordedToolCall } from '../../domain/conversation/events'
+import type { ModelContextMessage, ModelHistoryCompaction, ModelHistoryStats, RecordedToolCall } from '../../domain/conversation/events'
+import type { ConversationImage } from '../../domain/conversation/modelMessageContent'
 import { useSessionStore } from '../../stores/session'
 
 export class SessionStoreChatSessionPort implements ChatSessionPort {

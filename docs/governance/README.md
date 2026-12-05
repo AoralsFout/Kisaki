@@ -42,7 +42,7 @@ flowchart LR
 | `character` | `application`、`constants`、`stores`、`utils` |
 | `tts` | `application`、`constants`、`infrastructure`、`stores`、`utils` |
 | `contextInspector.ts` | `ai`、`domain`、`stores` |
-| `domain` | `utils` |
+| `domain` | 无跨层本地依赖，架构检查约束依赖方向 |
 | `i18n` | `constants` |
 | `passthrough` | `constants`、`utils` |
 | `utils` | `application`、`constants`、`infrastructure` |
@@ -65,7 +65,7 @@ Rust 侧 `lib.rs` 注册命令、插件和窗口事件。下表列出生产模�
 | 概念 | 权威来源与常用入口 | 契约与数据流 |
 | --- | --- | --- |
 | 对话回合与回合计 | `ConversationSession`、`ConversationRun`，由组合根装配 | `send`、`cancel`、投影和消息事实出口。ChatStore 保存界面状态，订阅事实与投影 |
-| 会话、检查点与模型历史 | `SessionAggregate`、`SessionCollection`、`SessionApplicationService` | 会话 v2 时间线持久化。模型历史由时间线投影。运行时预算与滚动摘要在 `ChatContext` 中处理，摘要写回事实 |
+| 会话、检查点与模型历史 | `SessionAggregate`、`SessionCollection`、`SessionApplicationService` | 会话 v2 时间线持久化。模型历史由时间线投影。实时与恢复请求共享图片契约、多模态正文和工具文本裁剪规则。运行时预算与滚动摘要在 `ChatContext` 中处理，摘要写回事实 |
 | 会话仓储 | `SessionRepository`，组合根选择 `TauriSessionRepository` 或内存实现 | Tauri 原生读写与浏览器预览兜底。诊断读模型历史的投影 |
 | 角色运行时与显示数据 | `CharacterRuntime` 和 Character Store 的只读列表投影 | 主窗口和 Agent 经角色端口消费外观。立绘与 Live2D 是两种真实渲染能力 |
 | 角色编辑草稿 | `characterDraftSync`，经载入、修改、保存工作流操作 | 角色 JSON、提示词、图片和 Live2D 文件通过文件端口保存。保留既有 ZIP 入口形态与历史角色数据 |

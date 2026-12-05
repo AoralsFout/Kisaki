@@ -13,5 +13,5 @@ export type {
 export { translateText } from './translate'
 export { validateImageFiles, createImageAttachment, MAX_IMAGE_COUNT, MAX_IMAGE_BYTES, MAX_TOTAL_IMAGE_BYTES } from './images'
 export type { ImageValidationError, ImageValidationResult } from './images'
-export type { AIConfig, ChatMessage, ChatMessageContent, ChatContentPart, ChatInputPayload, ImageAttachment, StreamCallbacks, MessageRole, ToolCallData, ResponseFormat } from './types'
+export type { AIConfig, ChatMessage, ChatMessageContent, ChatContentPart, ChatInputPayload, StreamCallbacks, MessageRole, ToolCallData, ResponseFormat } from './types'
 export type { ModelProfile, ModelTier } from './modelCapabilities'

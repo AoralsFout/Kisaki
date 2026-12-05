@@ -6,6 +6,8 @@
  * 仍归 Agent 模块所有。
  */
 
+import type { ConversationImage } from '../conversation/modelMessageContent'
+
 /** 工具参数定义（JSON Schema 的稳定子集）。 */
 export interface ToolParameter {
   type: string
@@ -26,19 +28,10 @@ export interface ToolDefinition {
   }
 }
 
-/** 工具交给多模态模型观察的图片。 */
-export interface ToolImage {
-  id: string
-  name: string
-  mimeType: string
-  dataUrl: string
-  size: number
-}
-
 /** 除文本回执外可携带图片的工具输出。 */
 export interface ToolOutput {
   content: string
-  images?: ToolImage[]
+  images?: ConversationImage[]
 }
 
 /** 模型返回的工具调用。 */
@@ -62,7 +55,7 @@ export interface ToolResult {
   /** 当前条件变化后是否值得重试。 */
   retryable?: boolean
   /** 由上层在全部 tool 回执写完后，以多模态消息交给模型观察。 */
-  images?: ToolImage[]
+  images?: ConversationImage[]
 }
 
 /** 角色工具运行时的外观快照。 */
