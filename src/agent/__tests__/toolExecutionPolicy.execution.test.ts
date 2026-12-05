@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { register } from '../registry'
 import { toolExecutionPolicy } from '../toolExecutionPolicy'
-import { setAutoExecFiles, setScreenCaptureEnabled } from '../toolPolicy'
+import { setToolSettingEnabled } from '../toolPolicy'
 import type { Tool } from '../tool'
 
 function registerPolicyTool(name: string, policy: Tool['policy']): void {
@@ -59,12 +59,12 @@ describe('toolExecutionPolicy', () => {
       approval: 'file-session',
       checkpointArgument: 'path',
     })
-    setAutoExecFiles(true)
+    setToolSettingEnabled('autoExecFiles', true)
     const global = await toolExecutionPolicy.prepare(
       { id: 'global', name: 'test_auto_write', arguments: { path: 'g.txt' } },
       context(),
     )
-    setAutoExecFiles(false)
+    setToolSettingEnabled('autoExecFiles', false)
     const session = await toolExecutionPolicy.prepare(
       { id: 'session', name: 'test_auto_write', arguments: { path: 's.txt' } },
       context({ sessionApproval: true }),
@@ -78,7 +78,7 @@ describe('toolExecutionPolicy', () => {
 
   it('checks screen capture permission before requesting approval', async () => {
     registerPolicyTool('test_capture', { approval: 'screen-capture' })
-    setScreenCaptureEnabled(false)
+    setToolSettingEnabled('screenCapture', false)
 
     await expect(toolExecutionPolicy.prepare(
       { id: 'screen', name: 'test_capture', arguments: {} },

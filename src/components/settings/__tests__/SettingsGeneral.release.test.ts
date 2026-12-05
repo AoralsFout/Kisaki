@@ -22,12 +22,6 @@ vi.mock('../../../utils/motionPreference', () => ({
   isReducedMotionEnabled: () => false,
   setReducedMotionEnabled: motionMocks.setReducedMotionEnabled,
 }))
-vi.mock('../../../agent/toolPolicy', () => ({
-  getAutoExecFiles: () => false,
-  setAutoExecFiles: vi.fn(),
-  getCommandEnabled: () => false,
-  setCommandEnabled: vi.fn(),
-}))
 vi.mock('../../../utils/logger', () => ({
   createLogger: () => ({ warn: vi.fn() }),
 }))

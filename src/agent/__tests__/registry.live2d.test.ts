@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { register, getDefinitions } from '../registry'
 import type { Tool } from '../tool'
 import type { CharacterCapabilities } from '../../application/character/characterRuntime'
-import { setScreenCaptureEnabled } from '../toolPolicy'
+import { setToolSettingEnabled } from '../toolPolicy'
 
 function mkTool(
   name: string,
@@ -52,7 +52,7 @@ describe('registry getDefinitions — 渲染过滤 + 枚举注入', () => {
     register(mkTool('capture_screen', undefined, undefined, { approval: 'screen-capture' }))
     const ctx = context({ render: 'illustration' })
     expect(getDefinitions(ctx).map(d => d.function.name)).not.toContain('capture_screen')
-    setScreenCaptureEnabled(true)
+    setToolSettingEnabled('screenCapture', true)
     expect(getDefinitions(ctx).map(d => d.function.name)).toContain('capture_screen')
   })
 

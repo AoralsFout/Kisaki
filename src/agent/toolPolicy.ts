@@ -1,72 +1,26 @@
 /**
- * 工具策略设置
- *
- * 工具的静态能力、批准和检查点声明位于各 Tool.policy；本模块只持有用户设置。
+ * 用户级工具策略设置。各 Tool.policy 仍负责声明静态能力、批准与检查点。
  */
 import {
   STORAGE_AUTO_EXEC_FILES,
   STORAGE_COMMAND_ENABLED,
   STORAGE_SCREEN_CAPTURE_ENABLED,
 } from '../constants'
+import { localSettingsStore } from '../infrastructure/settings/localSettingsStore'
 
-// ─── 全局「自动执行文件修改」开关（localStorage 持久化） ──────────────
+const settingKeys = {
+  autoExecFiles: STORAGE_AUTO_EXEC_FILES,
+  command: STORAGE_COMMAND_ENABLED,
+  screenCapture: STORAGE_SCREEN_CAPTURE_ENABLED,
+} as const
 
-/** 读取全局自动执行开关（默认关闭：改文件需逐次确认） */
-export function getAutoExecFiles(): boolean {
-  try {
-    return localStorage.getItem(STORAGE_AUTO_EXEC_FILES) === '1'
-  } catch {
-    return false
-  }
+type ToolSetting = keyof typeof settingKeys
+
+/** 未设置或读取异常时关闭。调用方在每次判定时读取当前值。 */
+export function isToolSettingEnabled(setting: ToolSetting): boolean {
+  return localSettingsStore.read(settingKeys[setting]) === '1'
 }
 
-/** 设置全局自动执行开关 */
-export function setAutoExecFiles(value: boolean): void {
-  try {
-    localStorage.setItem(STORAGE_AUTO_EXEC_FILES, value ? '1' : '0')
-  } catch {
-    /* 忽略 */
-  }
-}
-
-// ─── 「允许 AI 执行 shell 命令」开关（默认关闭） ──────────────
-// 命令以当前用户完整权限运行（无 OS 沙箱），风险最高，因此默认不把
-// run_process / run_shell 暴露给模型，需用户在设置中显式开启。
-
-/** 读取「允许 AI 执行命令」开关（默认关闭） */
-export function getCommandEnabled(): boolean {
-  try {
-    return localStorage.getItem(STORAGE_COMMAND_ENABLED) === '1'
-  } catch {
-    return false
-  }
-}
-
-/** 设置「允许 AI 执行命令」开关 */
-export function setCommandEnabled(value: boolean): void {
-  try {
-    localStorage.setItem(STORAGE_COMMAND_ENABLED, value ? '1' : '0')
-  } catch {
-    /* 忽略 */
-  }
-}
-
-// ─── 「允许 AI 请求截屏」开关（默认关闭） ──────────────
-// 截图可能包含其他应用和隐私信息。开关只控制是否向模型暴露工具，
-// 每一次实际调用仍由 ChatStore 弹出专用确认，且没有会话自动允许选项。
-
-export function getScreenCaptureEnabled(): boolean {
-  try {
-    return localStorage.getItem(STORAGE_SCREEN_CAPTURE_ENABLED) === '1'
-  } catch {
-    return false
-  }
-}
-
-export function setScreenCaptureEnabled(value: boolean): void {
-  try {
-    localStorage.setItem(STORAGE_SCREEN_CAPTURE_ENABLED, value ? '1' : '0')
-  } catch {
-    /* 忽略 */
-  }
+export function setToolSettingEnabled(setting: ToolSetting, enabled: boolean): void {
+  localSettingsStore.write(settingKeys[setting], enabled ? '1' : '0')
 }

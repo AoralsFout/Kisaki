@@ -4,7 +4,7 @@ import type {
   ToolExecutionContext,
   ToolExecutionPolicy,
 } from '../domain/tools/ports'
-import { getAutoExecFiles, getScreenCaptureEnabled } from './toolPolicy'
+import { isToolSettingEnabled } from './toolPolicy'
 import { getTool } from './registry'
 import { approveCommandExecution, prepareCommandExecution } from './tools/command'
 import { ToolExecutionFailure } from '../domain/tools/ports'
@@ -23,7 +23,7 @@ export const toolExecutionPolicy: ToolExecutionPolicy = {
     }
 
     if (descriptor?.approval === 'screen-capture') {
-      if (!getScreenCaptureEnabled()) {
+      if (!isToolSettingEnabled('screenCapture')) {
         throw new ToolExecutionFailure(
           '屏幕截图权限当前未开启，未执行。请提示用户在「设置 → 权限」中开启后再重试。',
           'SCREEN_CAPTURE_DISABLED',
@@ -78,7 +78,7 @@ export const toolExecutionPolicy: ToolExecutionPolicy = {
       }
     } else if (
       descriptor?.approval === 'file-session'
-      && !getAutoExecFiles()
+      && !isToolSettingEnabled('autoExecFiles')
       && !context.sessionApproval
     ) {
       const pathArgument = descriptor.checkpointArgument ?? 'path'

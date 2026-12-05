@@ -7,34 +7,15 @@
  */
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import {
-  getAutoExecFiles,
-  setAutoExecFiles,
-  getCommandEnabled,
-  setCommandEnabled,
-  getScreenCaptureEnabled,
-  setScreenCaptureEnabled,
-} from '../../agent/toolPolicy'
+import { isToolSettingEnabled, setToolSettingEnabled } from '../../agent/toolPolicy'
 import { EXPERIMENTAL_COMMAND_AVAILABLE } from '../../constants'
 import ToggleRow from '../ui/ToggleRow.vue'
 
 const { t } = useI18n()
 
-const autoExec = ref(getAutoExecFiles())
-const commandEnabled = ref(getCommandEnabled())
-const screenCaptureEnabled = ref(getScreenCaptureEnabled())
-
-function onAutoExecChange() {
-  setAutoExecFiles(autoExec.value)
-}
-
-function onCommandEnabledChange() {
-  setCommandEnabled(commandEnabled.value)
-}
-
-function onScreenCaptureEnabledChange() {
-  setScreenCaptureEnabled(screenCaptureEnabled.value)
-}
+const autoExec = ref(isToolSettingEnabled('autoExecFiles'))
+const commandEnabled = ref(isToolSettingEnabled('command'))
+const screenCaptureEnabled = ref(isToolSettingEnabled('screenCapture'))
 </script>
 
 <template>
@@ -43,15 +24,15 @@ function onScreenCaptureEnabledChange() {
     <p class="section-desc">{{ t('settings.permissions.desc') }}</p>
 
     <ToggleRow v-model:checked="autoExec" :title="t('settings.permissions.autoExecTitle')"
-      :desc="t('settings.permissions.autoExecDesc')" @update:checked="onAutoExecChange" />
+      :desc="t('settings.permissions.autoExecDesc')" @update:checked="setToolSettingEnabled('autoExecFiles', $event)" />
 
     <ToggleRow v-model:checked="screenCaptureEnabled"
       :title="t('settings.permissions.screenCaptureTitle')"
       :desc="t('settings.permissions.screenCaptureDesc')"
-      @update:checked="onScreenCaptureEnabledChange" />
+      @update:checked="setToolSettingEnabled('screenCapture', $event)" />
 
     <ToggleRow v-if="EXPERIMENTAL_COMMAND_AVAILABLE" v-model:checked="commandEnabled"
       :title="t('settings.permissions.commandTitle')" :desc="t('settings.permissions.commandDesc')"
-      @update:checked="onCommandEnabledChange" />
+      @update:checked="setToolSettingEnabled('command', $event)" />
   </div>
 </template>

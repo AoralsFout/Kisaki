@@ -6,7 +6,7 @@
  */
 import type { Tool } from './tool'
 import type { ToolCatalogContext, ToolDefinition, ToolOutput } from '../domain/tools/contracts'
-import { getCommandEnabled, getScreenCaptureEnabled } from './toolPolicy'
+import { isToolSettingEnabled } from './toolPolicy'
 import { EXPERIMENTAL_COMMAND_AVAILABLE } from '../constants'
 import { createLogger } from '../utils/logger'
 
@@ -54,13 +54,13 @@ export function getDefinitions(context: ToolCatalogContext): ToolDefinition[] {
     // ② 任务执行默认关闭（无 OS 沙箱、风险最高），需用户在设置中显式开启
     if (
       t.policy?.approval === 'command'
-      && (!EXPERIMENTAL_COMMAND_AVAILABLE || !getCommandEnabled())
+      && (!EXPERIMENTAL_COMMAND_AVAILABLE || !isToolSettingEnabled('command'))
     ) continue
 
     // 截屏工具默认不暴露；用户开启后，每次调用仍须经过专用确认卡。
     if (
       t.policy?.approval === 'screen-capture'
-      && !getScreenCaptureEnabled()
+      && !isToolSettingEnabled('screenCapture')
     ) continue
 
     const def = JSON.parse(JSON.stringify(t.definition))
