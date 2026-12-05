@@ -10,7 +10,7 @@
  */
 import { MAX_IMAGE_COUNT, MAX_TOTAL_IMAGE_BYTES } from '../../ai/images'
 import { MAX_TOOL_TURNS } from '../../ai/modelCapabilities'
-import { SAY_TOOL_NAME } from '../../domain/tools/say'
+import { createSyntheticSayCall, SAY_ACKNOWLEDGED, SAY_TOOL_NAME } from '../../domain/tools/say'
 import { createLogger } from '../../utils/logger'
 import { AssistantMessageCoordinator } from './assistantMessageCoordinator'
 import { ConversationCoordinator, isConversationRunActive, type ConversationRun } from './conversationRun'
@@ -415,9 +415,6 @@ const WORKSPACE_UNAVAILABLE_HINT =
 const SAY_DEFERRED_TOOL_FAILED = '未说出：需要先读取并处理刚才的工具失败结果，再生成最终答复。'
 const SAY_DEFERRED_IMAGES = '未说出：需要先观察刚读取的图片，再生成最终答复。'
 const SAY_DEFERRED_SKIPPED = '未说出：需要先读取并处理用户跳过该操作的结果，再生成最终答复。'
-
-/** say 回执的固定内容；与恢复历史时重放的合成结果逐字相同。 */
-const SAY_ACKNOWLEDGED = '已说出'
 
 /**
  * 一次回合的全部可变状态。
@@ -1283,10 +1280,11 @@ export class ConversationSession {
    */
   private commitSyntheticSay(round: Round, messageId: string, voice: string, display: string): void {
     if (!this.ownsRound(round)) return
+    const synthetic = createSyntheticSayCall(messageId, display, voice)
     const call: ProtocolToolCall = {
-      id: `say-${messageId}`,
+      id: synthetic.id,
       type: 'function',
-      function: { name: SAY_TOOL_NAME, arguments: JSON.stringify({ voice, display }) },
+      function: { name: synthetic.name, arguments: JSON.stringify(synthetic.arguments) },
     }
     this.coordinator.appendSyntheticToolExchange(round.requestId, call, SAY_ACKNOWLEDGED)
     const sync = this.ports.context as ConversationModelContext & Partial<ConversationMessageContextSync>

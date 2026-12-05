@@ -15,7 +15,7 @@ import type {
   UserMessageAccepted,
 } from './events'
 import { normalizeToolResult } from '../../utils/toolResult'
-import { SAY_TOOL_NAME } from '../tools/say'
+import { createSyntheticSayCall, SAY_ACKNOWLEDGED, SAY_TOOL_NAME } from '../tools/say'
 
 export interface CreateSessionOptions {
   id: string
@@ -44,13 +44,9 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
-const SAY_ACKNOWLEDGED = '已说出'
-
 type SayProjection = {
   assistantIndex: number
   callIndex: number
-  toolResultIndex: number | null
-  messageId: string
 }
 
 function userModelContent(
@@ -65,13 +61,6 @@ function userModelContent(
       image_url: { url: image.dataUrl, detail: 'auto' as const },
     })),
   ]
-}
-
-function sayArguments(display: string, voice?: string): Record<string, unknown> {
-  return {
-    voice: voice ?? display,
-    display,
-  }
 }
 
 function assertNonEmpty(value: string, field: string): void {
@@ -503,7 +492,7 @@ export class SessionAggregate {
 
   projectModelContext(): ModelContextMessage[] {
     const context: ModelContextMessage[] = []
-    const pendingSayCalls: SayProjection[] = []
+    const pendingSayCalls: (SayProjection & { callId: string })[] = []
     const committedSayMessages = new Map<string, SayProjection>()
     if (this.state.contextState.summary) {
       context.push({ role: 'system', content: this.state.contextState.summary })
@@ -525,18 +514,17 @@ export class SessionAggregate {
           context.push({ role: 'assistant', content: event.visibleText ?? '', toolCalls: calls })
           calls.forEach((call, callIndex) => {
             if (call.name !== SAY_TOOL_NAME) return
-            pendingSayCalls.push({ assistantIndex, callIndex, toolResultIndex: null, messageId: '' })
+            pendingSayCalls.push({ assistantIndex, callIndex, callId: call.id })
           })
           break
         }
         case 'tool-execution-completed': {
-          const toolResultIndex = context.length
           context.push({ role: 'tool', content: normalizeToolResult(event.content), toolCallId: event.callId })
-          const pending = [...pendingSayCalls].reverse().find(item => {
-            const call = context[item.assistantIndex]?.toolCalls?.[item.callIndex]
-            return call?.id === event.callId && item.toolResultIndex === null
-          })
-          if (pending) pending.toolResultIndex = toolResultIndex
+          if (event.status !== 'succeeded') {
+            // 让位或失败的 say 属于历史事实，后续交付不能占用这个调用。
+            const index = pendingSayCalls.findIndex(item => item.callId === event.callId)
+            if (index !== -1) pendingSayCalls.splice(index, 1)
+          }
           break
         }
         case 'assistant-message-committed': {
@@ -544,7 +532,6 @@ export class SessionAggregate {
           // 落库的合成交换，则在投影中补出同一交换，避免普通正文污染模型历史。
           const pending = pendingSayCalls.shift()
           if (pending) {
-            pending.messageId = event.messageId
             committedSayMessages.set(event.messageId, pending)
           } else if (event.source === 'text-fallback') {
             committedSayMessages.set(event.messageId, this.appendProjectedSay(context, event))
@@ -575,15 +562,14 @@ export class SessionAggregate {
     event: AssistantMessageCommitted,
   ): SayProjection {
     const assistantIndex = context.length
-    const callId = `say-${event.messageId}`
+    const call = createSyntheticSayCall(event.messageId, event.display, event.voice)
     context.push({
       role: 'assistant',
       content: '',
-      toolCalls: [{ id: callId, name: SAY_TOOL_NAME, arguments: sayArguments(event.display, event.voice) }],
+      toolCalls: [call],
     })
-    const toolResultIndex = context.length
-    context.push({ role: 'tool', content: SAY_ACKNOWLEDGED, toolCallId: callId })
-    return { assistantIndex, callIndex: 0, toolResultIndex, messageId: event.messageId }
+    context.push({ role: 'tool', content: SAY_ACKNOWLEDGED, toolCallId: call.id })
+    return { assistantIndex, callIndex: 0 }
   }
 
   private append(event: ConversationEvent): void {

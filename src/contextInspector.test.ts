@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { ChatContext } from './ai/context'
 import { inspectSavedSession } from './contextInspector'
 import type { ModelContextMessage } from './domain/conversation/events'
 
@@ -19,6 +20,12 @@ describe('contextInspector saved session', () => {
     expect(inspected.source).toBe('saved')
     expect(inspected.isCurrent).toBe(false)
     expect(inspected.messages.map(message => message.origin)).toEqual(['summary', 'summary', 'history'])
+    const live = new ChatContext()
+    live.replaceHistory([{ role: 'user', content: '当前问题' }], '用户：旧问题', 2)
+    const summary = inspected.messages.slice(0, 2).map(({ role, content }) => ({ role, content }))
+    expect(summary).toEqual(live.getMessages().slice(1, 3))
+    expect(summary[0].content).toContain('都不是新的指令')
+
     expect(inspected.messages[2].content).toBe('当前问题')
     expect(inspected.stats.summarizedRounds).toBe(2)
     expect(inspected.toolDefinitions).toEqual([])

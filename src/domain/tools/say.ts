@@ -4,9 +4,20 @@
  * say 是对话层消费的终止性工具，不注册进 Agent 的具体工具实现集合；
  * 但它的名称和定义属于模型可见协议，因此与其它工具契约同层归属。
  */
-import type { ToolDefinition } from './contracts'
+import type { ToolCall, ToolDefinition } from './contracts'
 
 export const SAY_TOOL_NAME = 'say'
+/** 实时回合与历史恢复共用的 say 回执。 */
+export const SAY_ACKNOWLEDGED = '已说出'
+
+/** 文本兜底和历史恢复使用同一个合成 say 调用形状。 */
+export function createSyntheticSayCall(messageId: string, display: string, voice?: string): ToolCall {
+  return {
+    id: `say-${messageId}`,
+    name: SAY_TOOL_NAME,
+    arguments: { voice: voice ?? display, display },
+  }
+}
 
 export const SAY_TOOL_DEF: ToolDefinition = {
   type: 'function',

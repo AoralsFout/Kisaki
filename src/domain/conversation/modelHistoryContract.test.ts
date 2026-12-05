@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ProtocolToolCall } from '../../application/conversation/toolCallBatch'
-import {
-  createModelHistoryFixture,
-  SAY_ACKNOWLEDGED,
-} from './modelHistoryContract.testkit'
+import { createModelHistoryFixture } from './modelHistoryContract.testkit'
 
 function sayCall(id: string, display: string, voice = display): ProtocolToolCall {
   return {
@@ -45,7 +42,6 @@ describe('模型历史等价契约', () => {
     fixture.commitAssistant({ messageId: 'native-answer', display: '你好', source: 'say' })
 
     fixture.acceptUser('纯文本兜底')
-    fixture.recordToolExchange(sayCall('say-fallback', '兜底回复'))
     fixture.commitAssistant({ messageId: 'fallback-answer', display: '兜底回复', source: 'text-fallback' })
 
     const history = fixture.restoreHistory()
@@ -53,7 +49,27 @@ describe('模型历史等价契约', () => {
     expect(calls).toHaveLength(2)
     expect(calls.every(message => message.toolCalls?.[0]?.name === 'say')).toBe(true)
     expect(history.filter(message => message.role === 'tool').map(message => message.content))
-      .toEqual([SAY_ACKNOWLEDGED, SAY_ACKNOWLEDGED])
+      .toEqual(['已说出', '已说出'])
+  })
+
+  it('恢复 say 让位后的文本兜底历史时补出实际交付的交换', () => {
+    const fixture = createModelHistoryFixture()
+    fixture.acceptUser('先检查工具结果再告诉我')
+    fixture.recordToolExchange(sayCall('deferred', '未交付的台词'), '未说出', 'rejected')
+    fixture.commitAssistant({ messageId: 'answer', display: '实际交付', source: 'text-fallback' })
+    fixture.realtime.addAssistantToolCall([sayCall('say-answer', '实际交付')])
+    fixture.realtime.addToolResult('say-answer', '已说出')
+
+    expect(fixture.restoreHistory()).toEqual(fixture.realtimeHistory())
+
+    fixture.session.reviseAssistantMessage({ eventId: 'revision', occurredAt: 9 }, {
+      messageId: 'answer',
+      voice: '修订语音',
+    })
+    expect(fixture.restoreHistory().flatMap(message => message.toolCalls ?? [])).toEqual([
+      { id: 'deferred', name: 'say', arguments: { voice: '未交付的台词', display: '未交付的台词' } },
+      { id: 'say-answer', name: 'say', arguments: { voice: '修订语音', display: '实际交付' } },
+    ])
   })
 
   it('v2 非空会话的恢复输入只来自时间线投影，不需要界面消息重放', () => {

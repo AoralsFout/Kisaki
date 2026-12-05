@@ -3,6 +3,7 @@ import { ChatContext } from '../../ai/context'
 import type { ChatMessage } from '../../ai/types'
 import type { ToolDefinition } from '../../domain/tools/contracts'
 import type { ConversationImage } from '../../domain/conversation/events'
+import { SessionAggregate } from '../../domain/conversation/sessionAggregate'
 import type { ModelContextMessage } from '../../domain/conversation/events'
 import type { ProtocolToolCall } from '../../application/conversation/toolCallBatch'
 import { ChatContextModelContext } from './chatContextModelContext'
@@ -163,6 +164,29 @@ describe('ChatContextModelContext', () => {
     ]))
     expect(messages[1].content).toContain('较早回合摘要')
     expect(context.stats().summarizedRounds).toBe(1)
+  })
+
+  it.each([
+    { voice: '', wire: '{"voice":"","display":"你好"}' },
+    { voice: undefined, wire: '{"voice":"你好","display":"你好"}' },
+  ])('恢复旧会话中的可选语音字段时保留模型协议参数 $wire', ({ voice, wire }) => {
+    const stored = SessionAggregate.create({ id: 'session', title: '测试会话', now: 1 })
+    stored.acceptUserMessage({ eventId: 'first', occurredAt: 2 }, { messageId: 'user', text: '提问' })
+    stored.commitAssistantMessage({ eventId: 'second', occurredAt: 3 }, {
+      messageId: 'assistant', display: '你好', voice, source: 'text-fallback',
+    })
+
+    const restored = SessionAggregate.restore(JSON.parse(JSON.stringify(stored.snapshot())))
+    const context = new ChatContextModelContext(trackingFactory().create)
+    context.loadModelProjection(restored.projectModelContext())
+    const messages = context.messages([])
+
+    expect(messages.flatMap(message => message.tool_calls ?? [])).toEqual([
+      { id: 'say-assistant', type: 'function', function: { name: 'say', arguments: wire } },
+    ])
+    expect(messages.filter(message => message.role === 'tool')).toEqual([
+      { role: 'tool', content: '已说出', tool_call_id: 'say-assistant' },
+    ])
   })
 
   it('inspect() 给出检查器视图且不改动统计状态', () => {

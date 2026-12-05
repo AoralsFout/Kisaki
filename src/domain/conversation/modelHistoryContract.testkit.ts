@@ -11,16 +11,16 @@ import type {
   ConversationSessionSnapshot,
   ModelContextMessage,
   RecordedToolCall,
+  ToolExecutionCompleted,
 } from './events'
+import { SAY_ACKNOWLEDGED } from '../tools/say'
 import { SessionAggregate } from './sessionAggregate'
-
-export const SAY_ACKNOWLEDGED = '已说出'
 
 export interface ModelHistoryFixture {
   readonly session: SessionAggregate
   readonly realtime: ChatContext
   acceptUser(text: string, messageId?: string): void
-  recordToolExchange(call: ProtocolToolCall, result?: string): void
+  recordToolExchange(call: ProtocolToolCall, result?: string, status?: ToolExecutionCompleted['status']): void
   commitAssistant(input: {
     messageId: string
     display: string
@@ -85,7 +85,7 @@ export function createModelHistoryFixture(): ModelHistoryFixture {
       session.acceptUserMessage(identity(), { messageId, text, images: [] })
       realtime.addUserMessage(text, [])
     },
-    recordToolExchange(call, result = SAY_ACKNOWLEDGED) {
+    recordToolExchange(call, result = SAY_ACKNOWLEDGED, status = 'succeeded') {
       session.recordToolCalls(identity(), {
         stepId: `step-${eventIndex + 1}`,
         calls: [recordedCall(call)],
@@ -94,7 +94,7 @@ export function createModelHistoryFixture(): ModelHistoryFixture {
       session.recordToolResult(identity(), {
         callId: call.id,
         content: result,
-        status: 'succeeded',
+        status,
       })
       realtime.addToolResult(call.id, result)
     },
