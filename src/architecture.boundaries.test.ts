@@ -232,6 +232,28 @@ function memberCallsOf(source: string): string[] {
   return calls
 }
 
+function tauriMarkerUses(source: string, file: string, allowLegacyPlatform = false): string[] {
+  const markers: string[] = []
+  const visit = (node: ts.Node): void => {
+    const parent = node.parent
+    const staticName = ts.isIdentifier(node) || (ts.isStringLiteralLike(node) && parent && (
+      ts.isElementAccessExpression(parent) || ts.isBindingElement(parent)
+      || (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.InKeyword)
+    ))
+    if (staticName && (node.text === '__TAURI__' || node.text === '__TAURI_INTERNALS__')) {
+      const legacyPlatform = allowLegacyPlatform && node.text === '__TAURI_INTERNALS__'
+        && ts.isPropertyAccessExpression(parent) && ts.isPropertyAccessExpression(parent.parent)
+        && parent.parent.expression === parent && parent.parent.name.text === 'platform'
+      if (!legacyPlatform) markers.push(node.text)
+    }
+    ts.forEachChild(node, visit)
+  }
+  for (const part of scriptParts(source, file)) {
+    visit(ts.createSourceFile(part.file, part.source, ts.ScriptTarget.Latest, true))
+  }
+  return markers
+}
+
 describe('architecture boundaries', () => {
   it('prevents cycles between production modules and keeps the composition root at the entry point', () => {
     const graph = localImportGraph()
@@ -626,6 +648,20 @@ describe('architecture boundaries', () => {
       expect(source).not.toContain('resolveSecret(')
       expect(source).not.toContain('keychainDelete(')
     }
+  })
+
+  it('keeps Tauri environment detection in one adapter', () => {
+    const migrations = join(SOURCE_ROOT, 'utils', 'crypto.ts')
+    const adapter = join(SOURCE_ROOT, 'infrastructure', 'tauriEnvironment.ts')
+    const violations = productionFiles.flatMap(file => file === adapter ? [] : (
+      // 旧密文需要原样保留平台指纹读取。
+      tauriMarkerUses(sourceOf(file), file, file === migrations)
+        .map(marker => `${relative(SOURCE_ROOT, file)} -> ${marker}`)
+    ))
+    expect(violations).toEqual([])
+    expect(tauriMarkerUses("window['__TAURI__']; '__TAURI_INTERNALS__' in window", 'fixture.ts'))
+      .toEqual(['__TAURI__', '__TAURI_INTERNALS__'])
+    expect(tauriMarkerUses('window.__TAURI_INTERNALS__?.platform', migrations, true)).toEqual([])
   })
 
   it('routes credential writes and resets through secret-backed settings', () => {

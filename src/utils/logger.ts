@@ -16,6 +16,7 @@
  *   log.error('tts.failed', '连接失败', error, { requestId })
  */
 
+import { isTauriWebView } from '../infrastructure/tauriEnvironment'
 import {
   DEFAULT_LOG_RETENTION_DAYS,
   STORAGE_LOG_RETENTION_DAYS,
@@ -592,7 +593,7 @@ export function getLogRetentionDays(): number {
 export async function setLogRetentionDays(days: number): Promise<void> {
   const normalized = Math.min(365, Math.max(1, Math.round(days)))
   try { localStorage.setItem(STORAGE_LOG_RETENTION_DAYS, String(normalized)) } catch { /* 忽略 */ }
-  if (!isTauri()) return
+  if (!isTauriWebView()) return
   try {
     const { invoke } = await import('@tauri-apps/api/core')
     await invoke('prune_log_files', { retentionDays: normalized })
@@ -771,22 +772,8 @@ export async function enableFilePersistence() {
   scheduleFileFlush()
 }
 
-/** Tauri 全局 API（通过 window.__TAURI_INTERNALS__ 或 window.__TAURI__ 检测） */
-interface TauriWindow extends Window {
-  __TAURI_INTERNALS__?: Record<string, unknown>
-  __TAURI__?: Record<string, unknown>
-}
-
-/** 检测是否运行在 Tauri 环境中（Tauri v2 使用 __TAURI_INTERNALS__） */
-function isTauri(): boolean {
-  return typeof window !== 'undefined' && (
-    (window as TauriWindow).__TAURI_INTERNALS__ !== undefined ||
-    (window as TauriWindow).__TAURI__ !== undefined
-  )
-}
-
 // 模块加载时自动检测并启用文件持久化
-if (typeof window !== 'undefined' && isTauri()) {
+if (isTauriWebView()) {
   void enableFilePersistence()
 }
 

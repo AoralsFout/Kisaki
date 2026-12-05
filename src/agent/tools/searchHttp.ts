@@ -10,23 +10,11 @@
 import { createLogger } from '../../utils/logger'
 import { RequestError } from '../../application/net/requestError'
 import { RequestExecutor, type RequestTelemetrySink } from '../../application/net/requestExecutor'
+import { isTauriWebView } from '../../infrastructure/tauriEnvironment'
 import { fetchTransport } from '../../infrastructure/net/fetchTransport'
 import { tauriProxyTransport } from '../../infrastructure/net/tauriProxyTransport'
 
 const log = createLogger('SearchHttp')
-
-interface TauriWindow extends Window {
-  __TAURI_INTERNALS__?: Record<string, unknown>
-  __TAURI__?: Record<string, unknown>
-}
-
-/** 是否运行在 Tauri 环境（与 utils/logger 的检测保持一致） */
-function isTauri(): boolean {
-  return typeof window !== 'undefined' && (
-    (window as TauriWindow).__TAURI_INTERNALS__ !== undefined ||
-    (window as TauriWindow).__TAURI__ !== undefined
-  )
-}
 
 export interface SearchHttpRequest {
   url: string
@@ -62,7 +50,7 @@ const SEARCH_POLICY = { label: 'search.http', maxAttempts: 1 } as const
  * 后端错误（DNS/TLS/代理/超时）掩盖成无意义的 "Failed to fetch"。
  */
 export async function searchHttpJson<T = any>(req: SearchHttpRequest): Promise<T> {
-  const useProxy = isTauri()
+  const useProxy = isTauriWebView()
   return executor.run<T>({
     request: {
       url: req.url,
