@@ -10,7 +10,7 @@ const DOMAIN_ROOT = join(SOURCE_ROOT, 'domain')
 const AGENT_ROOT = join(SOURCE_ROOT, 'agent')
 const APPLICATION_ROOT = join(SOURCE_ROOT, 'application')
 const AI_ROOT = join(SOURCE_ROOT, 'ai')
-const DOMAIN_FRAMEWORK_IMPORT = /^(?:vue(?:-i18n)?(?:$|\/)|pinia(?:$|\/)|@(?:vue|tauri-apps)\/)/
+const FRAMEWORK_IMPORT = /^(?:vue(?:-i18n)?(?:$|\/)|pinia(?:$|\/)|@(?:vue|tauri-apps)\/)/
 
 function collectSourceFiles(root: string): string[] {
   const files: string[] = []
@@ -359,7 +359,7 @@ describe('architecture boundaries', () => {
       for (const dependency of importsOf(sourceOf(file), file)) {
         const target = resolveProjectModule(file, dependency)
         const leavesDomain = target !== undefined && relative(DOMAIN_ROOT, target).startsWith('..')
-        if (leavesDomain || DOMAIN_FRAMEWORK_IMPORT.test(dependency)) {
+        if (leavesDomain || FRAMEWORK_IMPORT.test(dependency)) {
           violations.push(`${relative(SOURCE_ROOT, file)} -> ${dependency}`)
         }
       }
@@ -367,21 +367,15 @@ describe('architecture boundaries', () => {
     expect(violations).toEqual([])
   })
 
-  it('keeps application services independent from UI, stores, and infrastructure', () => {
-    const forbidden = [
-      'vue',
-      'pinia',
-      '@tauri-apps/',
-      '/stores/',
-      '/components/',
-      '/infrastructure/',
-      '/presentation/',
-    ]
+  it('keeps application services independent from UI, stores, infrastructure, and character adapters', () => {
+    const adapterRoots = ['stores', 'components', 'infrastructure', 'presentation', 'character']
     const violations: string[] = []
     for (const file of sourceFiles(APPLICATION_ROOT)) {
-      const imports = importsOf(sourceOf(file), file)
-      for (const dependency of imports) {
-        if (forbidden.some(candidate => dependency.includes(candidate))) {
+      if (extname(file) === '.vue') violations.push(relative(SOURCE_ROOT, file))
+      for (const dependency of importsOf(sourceOf(file), file)) {
+        const target = resolveProjectModule(file, dependency)
+        const localPath = target ? relative(SOURCE_ROOT, target).replace(/\\/g, '/') : null
+        if (FRAMEWORK_IMPORT.test(dependency) || adapterRoots.some(root => isPathWithinRoot(localPath, root))) {
           violations.push(`${relative(SOURCE_ROOT, file)} -> ${dependency}`)
         }
       }

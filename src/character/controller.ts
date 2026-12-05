@@ -5,7 +5,7 @@
 import { computed, ref } from 'vue'
 import { pickRandomImage } from './config'
 import { useCharacterStore } from '../stores/character'
-import type { CharacterImageData } from './config'
+import type { CharacterImageData } from '../domain/character/definition'
 import type { CharacterRuntimeSnapshot } from '../application/character/characterRuntime'
 import { getPose, type PosePreset } from './poses'
 import { createLogger } from '../utils/logger'

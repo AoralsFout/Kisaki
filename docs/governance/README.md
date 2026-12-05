@@ -36,10 +36,10 @@ flowchart LR
 | `components` | `agent`、`ai`、`application`、`character`、`constants`、`contextInspector`、`domain`、`i18n`、`infrastructure`、`passthrough`、`stores`、`tts`、`utils` |
 | `stores` | `ai`、`application`、`character`、`constants`、`domain`、`utils` |
 | `infrastructure` | `agent`、`ai`、`application`、`character`、`constants`、`domain`、`i18n`、`stores` |
-| `application` | `ai`、`character`、`domain`、`tts`、`utils` |
+| `application` | `ai`、`domain`、`tts`、`utils` |
 | `agent` | `application`、`character`、`constants`、`domain`、`infrastructure`、`utils` |
 | `ai` | `application`、`constants`、`domain`、`infrastructure`、`utils` |
-| `character` | `application`、`constants`、`stores`、`utils` |
+| `character` | `application`、`constants`、`domain`、`stores`、`utils` |
 | `tts` | `application`、`constants`、`infrastructure`、`stores`、`utils` |
 | `contextInspector.ts` | `ai`、`domain`、`stores` |
 | `domain` | 无跨层本地依赖，架构检查约束依赖方向 |
@@ -68,7 +68,7 @@ Rust 侧 `lib.rs` 注册命令、插件和窗口事件。下表列出生产模�
 | 会话、检查点与模型历史 | `SessionAggregate`、`SessionCollection`、`SessionApplicationService` | 会话 v2 时间线持久化。模型历史由时间线投影。实时与恢复请求共享图片契约、多模态正文和工具文本裁剪规则。运行时预算与滚动摘要在 `ChatContext` 中处理，摘要写回事实 |
 | 会话仓储 | `SessionRepository`，组合根选择 `TauriSessionRepository` 或内存实现 | Tauri 原生读写与浏览器预览兜底。诊断读模型历史的投影 |
 | 角色运行时与显示数据 | `CharacterRuntime` 和 Character Store 的只读列表投影 | 主窗口和 Agent 经角色端口消费外观。立绘与 Live2D 是两种真实渲染能力 |
-| 角色编辑草稿 | `characterDraftSync`，经载入、修改、保存工作流操作 | 角色 JSON、提示词、图片和 Live2D 文件通过文件端口保存。保留既有 ZIP 入口形态与历史角色数据 |
+| 角色编辑草稿 | `characterDraftSync`，经载入、修改、保存工作流操作 | 读取、创建与保存共享角色定义及版本。编辑器只接收 Live2D 动作、表情与动作组，原始模型和资源定位归渲染适配器。角色 JSON、提示词、图片和 Live2D 文件通过文件端口保存。保留既有 ZIP 入口形态与历史角色数据 |
 | 模型工具协议 | `domain/tools/contracts.ts`、`domain/tools/ports.ts`、`assembleRoundToolList` | 注册表供清单按角色与授权筛选。用同一个有序清单发模型请求和做诊断 |
 | 工具批准与执行 | `ApprovalGateway`、`ToolExecutionCoordinator`、原生 `WorkspaceGrants` 和 `ExecutionRegistry` | UI 订阅待决批准，原生端校验授权和路径。文件回档使用检查点备份，原生执行输出通过事件 |
 | 请求、超时与流协议 | `RequestExecutor`、`RequestError`、`serverSentEvents` | AI、搜索、天气、CosyVoice 音色查询共享执行策略。浏览器 fetch 和 Rust 搜索转发支持各自传输约束 |

@@ -7,7 +7,8 @@
  * 屏幕姿态变化由 scene 监听 charStore.currentScreenPose 自动重排。
  */
 import { ref } from 'vue'
-import { useCharacterStore, useLive2DController } from '../character'
+import { useCharacterStore } from '../stores/character'
+import { useLive2DController } from '../character/live2d/controller'
 import { useLive2DScene } from '../character/live2d/scene'
 import { startLive2DMask, stopLive2DMask } from '../passthrough/live2dMask'
 import { setVoicePlayer } from '../tts'
@@ -30,8 +31,8 @@ const scene = useLive2DScene(
     screenPose: () => charStore.currentScreenPose,
   },
   {
-    onReady: (sprite, manifest) => {
-      controller.attach(sprite, manifest)
+    onReady: (sprite, catalog) => {
+      controller.attach(sprite, catalog)
       setVoicePlayer((url, signal) => controller.speakVoice(url, signal)) // TTS 口型同步
       startLive2DMask()
     },

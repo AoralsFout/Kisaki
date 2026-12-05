@@ -92,7 +92,7 @@ describe('CharacterAppearanceEditor 静态立绘', () => {
 
 describe('CharacterAppearanceEditor Live2D', () => {
   it('通过 patch 意图编辑配置，并在重导入后报告模型与清单', async () => {
-    const manifest = { charId: 'kisaki', modelRel: 'm.model3.json', modelRelDir: '', modelUrl: 'm', modelJSON: {}, expressions: [], motions: [], idleGroup: 'Idle' }
+    const manifest = { expressions: [], motions: [], idleGroup: 'Idle' }
     const wrapper = mount(CharacterAppearanceEditor, {
       props: {
         characterId: 'kisaki',

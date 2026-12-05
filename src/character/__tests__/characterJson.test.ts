@@ -2,7 +2,7 @@
  * buildCharacterJson 单元测试 —— 重点验证 saveAll 数据损坏修复
  */
 import { describe, it, expect } from 'vitest'
-import { buildCharacterJson } from '../characterJson'
+import { buildCharacterJson } from '../../application/character/characterJson'
 
 const baseEdits = { voiceLanguage: 'ja-JP', textLanguage: 'zh-CN' }
 

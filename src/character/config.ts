@@ -1,10 +1,9 @@
 /**
- * 角色配置 - 类型定义 + 工具函数
+ * 角色图片与标签规则
  *
  * 实际数据从 data_dir 的 <id>/character.json 动态加载。
  */
-import type { CharacterData, CharacterImageData } from './loader'
-export type { CharacterData, CharacterImageData }
+import type { CharacterData, CharacterImageData } from '../domain/character/definition'
 
 // ==================== 标签类型 ====================
 

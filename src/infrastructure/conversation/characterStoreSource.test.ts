@@ -11,7 +11,7 @@ vi.mock('../../character/loader', () => ({
   imageUrl: vi.fn(() => ''),
 }))
 
-import type { CharacterData } from '../../character/loader'
+import type { CharacterData } from '../../domain/character/definition'
 import { DEFAULT_VOICE_LANGUAGE, STORAGE_DISPLAY_LANGUAGE } from '../../constants'
 import { useCharacterStore } from '../../stores/character'
 import { CharacterStoreToolRuntimePort } from '../character/characterStoreToolRuntime'

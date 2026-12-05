@@ -1,9 +1,6 @@
 import type { CharacterFilePort } from './characterFilePort'
-import type { RenderKind } from '../../character/loader'
+import { CHARACTER_DEFINITION_VERSION, type RenderKind } from '../../domain/character/definition'
 import { characterErrorReason } from './characterError'
-
-/** 新建角色表单的渲染类型。 */
-export type CharacterCreationRender = RenderKind
 
 /** 目录选择器可以只返回路径，也可以同时返回已扫描到的文件名。 */
 export interface Live2DModelSelection {
@@ -15,7 +12,7 @@ export interface CharacterCreationInput {
   id: string
   name: string
   description: string
-  render: CharacterCreationRender
+  render: RenderKind
   live2dModel?: Live2DModelSelection | string | null
 }
 
@@ -105,7 +102,7 @@ export function buildNewCharacterDefinition(
     id,
     name,
     description,
-    version: 2,
+    version: CHARACTER_DEFINITION_VERSION,
     prompt: '',
     poses: input.render === 'illustration' ? ['standing'] : [],
     emotions: input.render === 'illustration' ? ['idle'] : [],
@@ -162,7 +159,7 @@ export interface CharacterCreationResult {
   character?: {
     id: string
     name: string
-    render: CharacterCreationRender
+    render: RenderKind
     definition: string
     prompt: string
     model?: string

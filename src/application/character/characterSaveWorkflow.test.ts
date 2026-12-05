@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { CharacterData } from '../../character/loader'
+import type { CharacterData } from '../../domain/character/definition'
 import {
   saveCharacter,
   type CharacterSaveRequest,

@@ -9,7 +9,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn().mockResolvedValue(nu
 vi.mock('../tts', () => ({ getTtsProvider: () => 'none' }))
 vi.mock('../application/settings/settingsChangeStream', () => ({ subscribeSettingsChange: vi.fn(() => () => undefined) }))
 vi.mock('../character/loader', () => ({ bustImageCache: vi.fn(), initCharacterDataDir: vi.fn().mockResolvedValue(undefined) }))
-vi.mock('../character/live2d/manifest', () => ({ loadLive2DManifest: vi.fn().mockResolvedValue(null) }))
+vi.mock('../character/live2d/manifest', () => ({ loadLive2DCatalog: vi.fn().mockResolvedValue(null) }))
 
 const store = reactive({
   currentId: 'alice',
@@ -38,7 +38,7 @@ vi.mock('./UnsavedDialog.vue', () => ({ default: defineComponent({ setup(_, { ex
 vi.mock('./ConfirmDialog.vue', () => ({ default: defineComponent({ emits: ['confirm', 'cancel'], template: '<button class="confirm-delete" @click="$emit(\'confirm\')">confirm</button>' }) }))
 
 import CharacterManager from './CharacterManager.vue'
-import { loadLive2DManifest } from '../character/live2d/manifest'
+import { loadLive2DCatalog } from '../character/live2d/manifest'
 
 describe('CharacterManager 装配', () => {
   beforeEach(() => { store.data = null; vi.clearAllMocks() })
@@ -106,7 +106,7 @@ describe('CharacterManager 装配', () => {
   })
 
   it('已有 Live2D 角色清单加载失败时展示可诊断错误且仍保留编辑器', async () => {
-    vi.mocked(loadLive2DManifest).mockRejectedValueOnce(new Error('model3.json 不可读'))
+    vi.mocked(loadLive2DCatalog).mockRejectedValueOnce(new Error('model3.json 不可读'))
     store.loadCharacter.mockImplementationOnce(async () => {
       store.data = {
         id: 'alice', name: 'Alice', description: '', version: 2, prompt: 'hello',

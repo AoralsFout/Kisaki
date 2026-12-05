@@ -8,7 +8,7 @@
 import { ref } from 'vue'
 import { useLive2DScene } from '../character/live2d/scene'
 import { DEFAULT_POSE } from '../character/poses'
-import type { Live2DConfig } from '../character/loader'
+import type { Live2DConfig } from '../domain/character/definition'
 
 const props = defineProps<{
   id: string

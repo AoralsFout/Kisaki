@@ -8,7 +8,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { clearCache, loadCharacterJson, listCharacterSummaries, imageUrl } from '../character/loader'
-import type { CharacterData } from '../character/loader'
+import type { CharacterData } from '../domain/character/definition'
 import { findImages } from '../character/config'
 import { ALL_POSE_KEYS, DEFAULT_POSE } from '../character/poses'
 import type { PoseKey } from '../character/poses'

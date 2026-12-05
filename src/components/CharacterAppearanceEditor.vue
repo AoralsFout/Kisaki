@@ -8,8 +8,8 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import CharacterPreview from './CharacterPreview.vue'
-import type { Live2DConfig, RenderKind } from '../character/loader'
-import type { Live2DManifest } from '../character/live2d/manifest'
+import type { Live2DConfig, RenderKind } from '../domain/character/definition'
+import type { Live2DCatalog } from '../application/character/live2dCatalog'
 import type {
   CharacterAppearanceEditIntent,
   CharacterAppearanceImagePort,
@@ -28,14 +28,14 @@ const props = withDefaults(defineProps<{
   characterId: string
   render: RenderKind
   draft: CharacterAppearanceProjection
-  manifest?: Live2DManifest | null
+  manifest?: Live2DCatalog | null
   manifestError?: string
   filePort?: CharacterAppearanceImagePort
   bustImageCache?: () => void | Promise<void>
   imageUrl?: (filename: string) => string
   pickLive2dModel?: () => Promise<string | null>
   live2dPort?: CharacterAppearanceLive2DImportPort
-  loadLive2dManifest?: (model: string) => Promise<Live2DManifest>
+  loadLive2dManifest?: (model: string) => Promise<Live2DCatalog>
   createFilename?: (file: File, index: number) => string
   previewTarget?: string | HTMLElement
 }>(), {
@@ -54,7 +54,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   edit: [intent: CharacterAppearanceEditIntent]
   'select-image': [filename: string | null]
-  'live2d-manifest-loaded': [manifest: Live2DManifest]
+  'live2d-manifest-loaded': [manifest: Live2DCatalog]
   'live2d-model-imported': [model: string]
   'file-operation-success': [operation: 'upload' | 'replace' | 'delete', filename: string]
   'file-operation-error': [operation: 'upload' | 'replace' | 'delete', error: string]

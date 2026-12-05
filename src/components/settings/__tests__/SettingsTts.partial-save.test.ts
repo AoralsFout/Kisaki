@@ -28,7 +28,7 @@ vi.mock('../../../tts', () => ({
   setTtsEnabled: vi.fn(),
 }))
 vi.mock('../../../tts/api', () => ({ fetchVoiceList: vi.fn(async () => []) }))
-vi.mock('../../../character', () => ({ useCharacterStore: () => ({ data: null }) }))
+vi.mock('../../../stores/character', () => ({ useCharacterStore: () => ({ data: null }) }))
 vi.mock('../../../stores/language', () => ({
   getDisplayLanguage: () => 'zh-CN',
   setDisplayLanguage: vi.fn(),

@@ -7,6 +7,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { createLogger } from '../utils/logger'
+import { CHARACTER_DEFINITION_VERSION, type CharacterData, type CharacterSummary, type RenderKind } from '../domain/character/definition'
 
 const log = createLogger('CharLoader')
 
@@ -39,68 +40,6 @@ export async function initCharacterDataDir(): Promise<void> {
 export let bustImageCache = () => {
   _imgVer++
   log.debug("char_loader.bust_image_cache.debug", `图片缓存已刷新, 版本: ${_imgVer}`, { img_ver: _imgVer })
-}
-
-export interface CharacterImageData {
-  file: string
-  pose: string
-  costume: string
-  emotions: string[]
-}
-
-/** 角色渲染方式 */
-export type RenderKind = 'illustration' | 'live2d'
-
-/** Live2D 角色配置（相对路径均以角色目录为根） */
-export interface Live2DConfig {
-  /** model3.json 相对角色目录的路径，如 "live2d/Hiyori/Hiyori.model3.json" */
-  model: string
-  /** 相对模型自然尺寸的缩放（可选） */
-  scale?: number
-  /** sprite 偏移（CSS 像素，可选） */
-  offsetX?: number
-  offsetY?: number
-  /** 空闲动作组名（可选，缺省取 model3 首个动作组） */
-  idleMotionGroup?: string
-  /** 点击反应动作组名（可选） */
-  tapMotionGroup?: string
-  /** 鼠标跟随（可选，默认 true） */
-  mouseFollow?: boolean
-  /** 表情注解：模型 expressionId → 中文描述（可选） */
-  expressions?: Record<string, string>
-  /** 动作注解：模型动作组名 → 中文描述（可选） */
-  motions?: Record<string, string>
-}
-
-export interface CharacterData {
-  id: string
-  name: string
-  description: string
-  version: number
-  /** 系统提示词（JSON 中的可选字段，优先读取同目录下的 prompt.txt） */
-  prompt: string
-  poses: string[]
-  emotions: string[]
-  costumes: string[]
-  images: CharacterImageData[]
-  /** 语音合成音色 ID（CosyVoice 自定义音色） */
-  voice?: string
-  /** 语音合成模型 */
-  voiceModel?: string
-  /** TTS 合成用语言，如 "ja-JP"、"zh-CN"、"en-US" */
-  voiceLanguage?: string
-  /** GPT-SoVITS 参考音频路径（角色级覆盖全局配置） */
-  gptsovitsRefAudio?: string
-  /** GPT-SoVITS 参考音频转录文本（角色级覆盖全局配置） */
-  gptsovitsPromptText?: string
-  /** GPT-SoVITS 参考音频语言（角色级覆盖全局配置） */
-  gptsovitsPromptLang?: string
-  /** 默认文本显示语言，如 "zh-CN"、"en-US"、"ja-JP" */
-  textLanguage?: string
-  /** 渲染方式：静态立绘（默认）或 Live2D 动态模型 */
-  render?: RenderKind
-  /** Live2D 配置（render==='live2d' 时使用） */
-  live2d?: Live2DConfig
 }
 
 /** 图片完整 URL。所有角色文件统一存放于 data_dir，走 asset:// 协议读取。 */
@@ -137,19 +76,16 @@ async function loadPrompt(id: string): Promise<string> {
   return ''
 }
 
-/** 当前支持的 schema 版本 */
-const CURRENT_VERSION = 2
-
 /** 数据迁移：将旧版本角色数据升级到最新格式 */
 export function migrateCharacterData(raw: Record<string, unknown>): CharacterData {
   const version = (raw.version as number) || 0
   let data = { ...raw } as Record<string, unknown>
 
   // 升级到最新版：补全缺失字段（v0/v1 → v2）
-  if (version < CURRENT_VERSION) {
+  if (version < CHARACTER_DEFINITION_VERSION) {
     data = {
       ...data,
-      version: CURRENT_VERSION,
+      version: CHARACTER_DEFINITION_VERSION,
       poses: data.poses || ['standing'],
       emotions: data.emotions || ['idle'],
       costumes: data.costumes || ['default'],
@@ -161,7 +97,7 @@ export function migrateCharacterData(raw: Record<string, unknown>): CharacterDat
       // v2：渲染方式，旧角色默认静态立绘
       render: (data.render as RenderKind) || 'illustration',
     }
-    log.info("char_loader.migrate_character_data.info", `数据迁移: v${version} → v${CURRENT_VERSION}`, { version: version, current_version: CURRENT_VERSION })
+    log.info("char_loader.migrate_character_data.info", `数据迁移: v${version} → v${CHARACTER_DEFINITION_VERSION}`, { version: version, current_version: CHARACTER_DEFINITION_VERSION })
   }
 
   return data as unknown as CharacterData
@@ -195,12 +131,6 @@ export async function loadCharacterJson(id: string): Promise<CharacterData> {
   return data
 }
 
-export interface CharacterSummary {
-  id: string
-  name?: string | null
-  render?: RenderKind | null
-}
-
 let cachedSummaries: CharacterSummary[] | null = null
 
 /**
@@ -225,11 +155,6 @@ export async function listCharacterSummaries(): Promise<CharacterSummary[]> {
     log.warn("char_loader.list_character_summaries.warn", "listCharacterSummaries 失败（非 Tauri 环境?）")
     return []
   }
-}
-
-/** 扫描可用角色列表（通过 Tauri 后端扫描目录） */
-export async function listCharacters(): Promise<string[]> {
-  return (await listCharacterSummaries()).map(item => item.id)
 }
 
 /** 清空角色缓存 */

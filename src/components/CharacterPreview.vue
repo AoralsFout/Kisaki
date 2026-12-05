@@ -6,7 +6,7 @@
  */
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { CharacterImageData } from '../character/loader'
+import type { CharacterImageData } from '../domain/character/definition'
 
 const { t } = useI18n()
 

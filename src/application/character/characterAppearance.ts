@@ -1,5 +1,5 @@
 import type { CharacterFilePort } from './characterFilePort'
-import type { CharacterImageData, Live2DConfig } from '../../character/loader'
+import type { CharacterImageData, Live2DConfig } from '../../domain/character/definition'
 import { characterErrorReason } from './characterError'
 
 /** 外观编辑器可以发出的草稿编辑意图。草稿本身不由外观编辑器持有。 */

@@ -1,8 +1,8 @@
 import type { CharacterAppearanceEditIntent } from './characterAppearance'
 import type { CharacterSaveRequest, CharacterSaveResult } from './characterSaveWorkflow'
 import type { CharacterVoiceDraftField } from './characterVoiceEditor'
-import { buildCharacterJson, type CharacterEdits } from '../../character/characterJson'
-import type { CharacterData, CharacterImageData, Live2DConfig, RenderKind } from '../../character/loader'
+import { buildCharacterJson, type CharacterEdits } from './characterJson'
+import type { CharacterData, CharacterImageData, Live2DConfig, RenderKind } from '../../domain/character/definition'
 import { characterErrorReason } from './characterError'
 
 /** 草稿同步层对外暴露的完整只读投影。数组和 Live2D 配置均属于投影的一部分。 */

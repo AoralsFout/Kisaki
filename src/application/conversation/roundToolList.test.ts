@@ -9,7 +9,7 @@ import { SAY_TOOL_DEF } from '../../domain/tools/say'
 import { assembleRoundToolList } from './roundToolList'
 
 import type { ToolCatalogContext, ToolDefinition } from '../../domain/tools/contracts'
-import type { CharacterData } from '../../character/loader'
+import type { CharacterData } from '../../domain/character/definition'
 import type { CharacterCapabilities } from '../character/characterRuntime'
 
 const readFile: ToolDefinition = {

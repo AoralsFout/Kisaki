@@ -22,7 +22,7 @@ import { getDisplayLanguage, setDisplayLanguage, SUPPORTED_LANGUAGES } from '../
 import SaveBar from '../ui/SaveBar.vue'
 import BaseButton from '../ui/BaseButton.vue'
 import ToggleRow from '../ui/ToggleRow.vue'
-import { useCharacterStore } from '../../character'
+import { useCharacterStore } from '../../stores/character'
 
 const { t } = useI18n()
 const characterStore = useCharacterStore()

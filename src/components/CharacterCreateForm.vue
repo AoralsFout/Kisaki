@@ -3,11 +3,11 @@ import { computed, ref } from 'vue'
 import type {
   CharacterCreationInput,
   CharacterCreationPorts,
-  CharacterCreationRender,
   CharacterCreationValidationErrorCode,
   Live2DModelSelection,
 } from '../application/character/characterCreation'
 import { createCharacter } from '../application/character/characterCreation'
+import type { RenderKind } from '../domain/character/definition'
 
 const props = withDefaults(defineProps<{
   existingIds: readonly string[]
@@ -25,7 +25,7 @@ const emit = defineEmits<{
 const id = ref('')
 const name = ref('')
 const description = ref('')
-const render = ref<CharacterCreationRender>('illustration')
+const render = ref<RenderKind>('illustration')
 const live2dModel = ref<Live2DModelSelection | null>(null)
 const errors = ref<Record<string, CharacterCreationValidationErrorCode>>({})
 const errorMessage = ref('')

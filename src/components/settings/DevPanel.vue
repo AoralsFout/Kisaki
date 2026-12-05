@@ -15,9 +15,9 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { POSE_PRESETS } from '../../character/poses'
 import type { PoseKey } from '../../character/poses'
 import { initCharacterDataDir, loadCharacterJson } from '../../character/loader'
-import type { CharacterData } from '../../character/loader'
-import { loadLive2DManifest } from '../../character/live2d/manifest'
-import type { Live2DManifest } from '../../character/live2d/manifest'
+import type { CharacterData } from '../../domain/character/definition'
+import { loadLive2DCatalog } from '../../character/live2d/manifest'
+import type { Live2DCatalog } from '../../application/character/live2dCatalog'
 import { useCharacterStore } from '../../stores/character'
 import { createLogger } from '../../utils/logger'
 import { CHANNEL_DESKPET_DEV } from '../../constants'
@@ -56,7 +56,7 @@ const currentCostume = ref('')
 const currentScreenPose = ref<PoseKey>('full-center')
 
 // Live2D 清单
-const l2dManifest = ref<Live2DManifest | null>(null)
+const l2dManifest = ref<Live2DCatalog | null>(null)
 const currentExpression = ref('')
 
 // ── 屏幕姿态分组 ──
@@ -85,7 +85,7 @@ async function loadMainCharData(id: string) {
     const data = await loadCharacterJson(id)
     devCharData.value = data
     if (data?.render === 'live2d' && data.live2d) {
-      l2dManifest.value = await loadLive2DManifest(id, data)
+      l2dManifest.value = await loadLive2DCatalog(id, data)
     }
     log.info("dev_panel.load_main_char_data.info", `调试角色已加载: ${id}`, { id: id })
   } catch (e) {

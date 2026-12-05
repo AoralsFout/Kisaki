@@ -1,5 +1,5 @@
-import { buildCharacterJson, type CharacterEdits } from '../../character/characterJson'
-import type { CharacterData, RenderKind } from '../../character/loader'
+import { buildCharacterJson, type CharacterEdits } from './characterJson'
+import type { CharacterData, RenderKind } from '../../domain/character/definition'
 import type { CharacterFilePort } from './characterFilePort'
 import { characterErrorReason } from './characterError'
 

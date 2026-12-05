@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildCharacterJson } from '../characterJson'
+import { buildCharacterJson } from '../../application/character/characterJson'
 import { initCharacterDataDir, loadCharacterJson } from '../loader'
-import type { CharacterData } from '../loader'
+import type { CharacterData } from '../../domain/character/definition'
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({

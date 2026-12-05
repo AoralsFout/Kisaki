@@ -1,8 +1,12 @@
 /**
  * Live2D 清单构建单元测试（buildLive2DCatalog 纯逻辑）
  */
-import { describe, it, expect } from 'vitest'
-import { buildLive2DCatalog } from '../manifest'
+import { describe, it, expect, vi } from 'vitest'
+import { buildLive2DCatalog, live2dRedirect, loadLive2DCatalog, loadLive2DManifest } from '../manifest'
+
+vi.mock('../../loader', () => ({
+  live2dFileUrl: (id: string, path: string) => 'asset:///' + encodeURIComponent(id + '/' + path),
+}))
 
 // 仿 Hiyori：无表情，Idle(9) + TapBody(1)
 const hiyoriJSON = {
@@ -63,4 +67,31 @@ describe('buildLive2DCatalog', () => {
     expect(c.idleGroup).toBe('Idle')
     expect(c.tapGroup).toBeUndefined()
   })
+})
+
+it('编辑器只接收动作目录，渲染仍可逐文件重定向资源', async () => {
+  const fetch = vi.fn(async () => Response.json(hiyoriJSON))
+  vi.stubGlobal('fetch', fetch)
+  try {
+    const settings = { live2d: { model: 'live2d/hiyori/model3.json' } }
+    const catalog = await loadLive2DCatalog('hiyori', settings)
+    const manifest = await loadLive2DManifest('hiyori', settings)
+
+    expect(catalog).toEqual({
+      expressions: [],
+      motions: [
+        { group: 'Idle', count: 9, desc: 'Idle' },
+        { group: 'TapBody', count: 1, desc: 'TapBody' },
+      ],
+      idleGroup: 'Idle',
+      tapGroup: 'TapBody',
+    })
+    expect(manifest.catalog).toEqual(catalog)
+    expect(manifest.modelJSON).toEqual(hiyoriJSON)
+    expect(fetch).toHaveBeenCalledWith('asset:///hiyori%2Flive2d%2Fhiyori%2Fmodel3.json')
+    expect(live2dRedirect(manifest, 'textures/00.png'))
+      .toBe('asset:///hiyori%2Flive2d%2Fhiyori%2Ftextures%2F00.png')
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

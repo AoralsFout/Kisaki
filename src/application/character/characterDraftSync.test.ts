@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { CharacterSaveRequest, CharacterSaveResult } from './characterSaveWorkflow'
 import { createCharacterDraftSync } from './characterDraftSync'
-import type { CharacterData } from '../../character/loader'
+import type { CharacterData } from '../../domain/character/definition'
 
 function character(overrides: Partial<CharacterData> = {}): CharacterData {
   return {

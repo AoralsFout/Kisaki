@@ -7,7 +7,7 @@
  * 本组件只负责按渲染类型切换，并向上转发点击事件。
  */
 import { computed } from 'vue'
-import { useCharacterStore } from '../character'
+import { useCharacterStore } from '../stores/character'
 import IllustrationStage from './IllustrationStage.vue'
 import Live2DStage from './Live2DStage.vue'
 import {

@@ -5,7 +5,7 @@
  * 类型覆盖该类型管理的字段——修复旧 saveAll「从零重建导致丢字段」的数据损坏问题。
  * `prompt` 单独存 prompt.txt，不写进 character.json（这里剔除）。
  */
-import type { CharacterData, CharacterImageData, RenderKind, Live2DConfig } from './loader'
+import { CHARACTER_DEFINITION_VERSION, type CharacterData, type CharacterImageData, type RenderKind, type Live2DConfig } from '../../domain/character/definition'
 
 export interface CharacterEdits {
   /** 语音音色 ID（空串视为清除） */
@@ -29,14 +29,12 @@ export interface CharacterEdits {
   live2d?: Partial<Live2DConfig>
 }
 
-const CURRENT_VERSION = 2
-
 export function buildCharacterJson(
   data: CharacterData,
   render: RenderKind,
   edits: CharacterEdits,
 ): Record<string, any> {
-  const out: Record<string, any> = { ...data, version: CURRENT_VERSION, render }
+  const out: Record<string, any> = { ...data, version: CHARACTER_DEFINITION_VERSION, render }
   delete out.prompt // prompt 存 prompt.txt，不写进 character.json
 
   // 共用：语音 / 语言

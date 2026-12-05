@@ -2,7 +2,7 @@ import { invoke as tauriInvoke } from '@tauri-apps/api/core'
 import { emit as tauriEmit } from '@tauri-apps/api/event'
 import { open as tauriOpen } from '@tauri-apps/plugin-dialog'
 import { bustImageCache, initCharacterDataDir } from '../../character/loader'
-import { loadLive2DManifest } from '../../character/live2d/manifest'
+import { loadLive2DCatalog } from '../../character/live2d/manifest'
 import { createTauriCharacterFilePort, type CharacterInvoke } from './tauriCharacterFilePort'
 import type { CharacterManagerPorts } from '../../application/character/characterManagerPorts'
 
@@ -22,7 +22,7 @@ export function createTauriCharacterManagerPorts(
     appearanceFiles: files,
     initializeDataDir: initCharacterDataDir,
     bustImageCache,
-    loadLive2dManifest: loadLive2DManifest,
+    loadLive2dManifest: loadLive2DCatalog,
     pickLive2dModel: async () => {
       const selected = await tauriOpen({ directory: true, multiple: false })
       return typeof selected === 'string' ? selected : null

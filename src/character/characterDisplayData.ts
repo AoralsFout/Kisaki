@@ -4,7 +4,7 @@
  * 列表不需要加载完整的 CharacterData；所有需要展示角色的界面都应该消费
  * 这份投影，以保证名称缺省规则和渲染方式的判断只有一个 Owner。
  */
-import type { CharacterSummary, RenderKind } from './loader'
+import type { CharacterSummary, RenderKind } from '../domain/character/definition'
 
 export interface CharacterDisplayData {
   readonly id: string

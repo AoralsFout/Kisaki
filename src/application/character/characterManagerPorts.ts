@@ -1,5 +1,5 @@
-import type { Live2DConfig } from '../../character/loader'
-import type { Live2DManifest } from '../../character/live2d/manifest'
+import type { Live2DConfig } from '../../domain/character/definition'
+import type { Live2DCatalog } from './live2dCatalog'
 import type { CharacterAppearanceImagePort, CharacterAppearanceLive2DImportPort } from './characterAppearance'
 import type { CharacterCreationPorts } from './characterCreation'
 import type { CharacterFilePort } from './characterFilePort'
@@ -13,7 +13,7 @@ export interface CharacterManagerPorts {
   deleteCharacter: (characterId: string) => Promise<void>
   initializeDataDir: () => Promise<void>
   bustImageCache: () => void | Promise<void>
-  loadLive2dManifest: (characterId: string, data: { live2d?: Live2DConfig }) => Promise<Live2DManifest>
+  loadLive2dManifest: (characterId: string, data: { live2d?: Live2DConfig }) => Promise<Live2DCatalog>
   pickLive2dModel: () => Promise<string | null>
   broadcastCharactersChanged: () => Promise<void>
 }

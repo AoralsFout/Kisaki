@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ToolCharacterRuntimePort, ToolCharacterRuntimeState } from '../../../domain/tools/ports'
-import type { CharacterData } from '../../../character/loader'
+import type { CharacterData } from '../../../domain/character/definition'
 import type { ToolExecutionContext } from '../../../domain/tools/ports'
 import {
   getStateTool,

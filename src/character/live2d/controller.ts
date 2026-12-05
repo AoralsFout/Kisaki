@@ -10,7 +10,7 @@
 import { ref } from 'vue'
 import { Priority, type Live2DSprite } from 'easy-live2d'
 import { useCharacterStore } from '../../stores/character'
-import type { Live2DManifest } from './manifest'
+import type { Live2DCatalog } from '../../application/character/live2dCatalog'
 import type { CharacterRuntimeSnapshot } from '../../application/character/characterRuntime'
 import type { CharacterRendererCommand } from '../../application/character/characterRuntime'
 import { createLogger } from '../../utils/logger'
@@ -23,7 +23,7 @@ export function useLive2DController() {
   const currentExpression = ref('')
 
   let sprite: Live2DSprite | null = null
-  let manifest: Live2DManifest | null = null
+  let manifest: Live2DCatalog | null = null
   /** Live2DStage 注入：屏幕姿态变化后重新适配 sprite 变换 */
   let onScreenPose: (() => void) | null = null
   let detachRenderer: (() => void) | null = null
@@ -44,7 +44,7 @@ export function useLive2DController() {
   }
 
   /** 模型 ready 后由 Live2DStage 注入 sprite + manifest */
-  function attach(s: Live2DSprite, mf: Live2DManifest, opts?: { onScreenPose?: () => void }) {
+  function attach(s: Live2DSprite, mf: Live2DCatalog, opts?: { onScreenPose?: () => void }) {
     sprite = s
     manifest = mf
     onScreenPose = opts?.onScreenPose ?? null

@@ -9,7 +9,7 @@
  */
 import { onMounted, onUnmounted, ref, watch, nextTick, computed } from 'vue'
 import { useCharacterController } from '../character/controller'
-import type { CharacterImageData } from '../character/loader'
+import type { CharacterImageData } from '../domain/character/definition'
 import { buildMask } from '../passthrough/alphaMask'
 import { createLogger } from '../utils/logger'
 

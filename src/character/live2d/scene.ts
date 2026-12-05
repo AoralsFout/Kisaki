@@ -14,7 +14,8 @@ import { Config, CubismSetting, Live2DSprite, LogLevel, Priority } from 'easy-li
 import { Application, Ticker } from 'pixi.js'
 import { loadLive2DManifest, live2dRedirect } from './manifest'
 import type { Live2DManifest } from './manifest'
-import type { Live2DConfig } from '../loader'
+import type { Live2DCatalog } from '../../application/character/live2dCatalog'
+import type { Live2DConfig } from '../../domain/character/definition'
 import { getPose } from '../poses'
 import type { PoseKey } from '../poses'
 import { createLogger } from '../../utils/logger'
@@ -33,7 +34,7 @@ export interface Live2DSceneSource {
 
 export interface Live2DSceneOptions {
   /** 模型 ready 后回调（桌宠用来注册控制器/掩码；预览不传） */
-  onReady?: (sprite: Live2DSprite, manifest: Live2DManifest) => void
+  onReady?: (sprite: Live2DSprite, catalog: Live2DCatalog) => void
   /** 卸载时回调（桌宠用来解绑控制器/掩码） */
   onDispose?: () => void
 }
@@ -102,7 +103,7 @@ export function useLive2DScene(
       sprite = null
     }
 
-    Config.MotionGroupIdle = mf.idleGroup
+    Config.MotionGroupIdle = mf.catalog.idleGroup
     Config.MouseFollow = live2d.mouseFollow ?? true
     Config.CubismLoggingLevel = LogLevel.LogLevel_Off
 
@@ -132,12 +133,12 @@ export function useLive2DScene(
       if (token !== loadToken) return
       ready.value = true
       applyTransform()
-      options.onReady?.(s, mf)
-      log.info("live2_dscene.setup_model.info", `Live2D scene ready: ${id} (idle=${mf.idleGroup})`, { id: id, mf_idle_group: mf.idleGroup })
+      options.onReady?.(s, mf.catalog)
+      log.info("live2_dscene.setup_model.info", `Live2D scene ready: ${id} (idle=${mf.catalog.idleGroup})`, { id: id, mf_idle_group: mf.catalog.idleGroup })
     })
     s.onLive2D('hit', () => {
-      if (manifest?.tapGroup && sprite) {
-        void sprite.startMotion({ group: manifest.tapGroup, no: 0, priority: Priority.Normal })
+      if (manifest?.catalog.tapGroup && sprite) {
+        void sprite.startMotion({ group: manifest.catalog.tapGroup, no: 0, priority: Priority.Normal })
       }
     })
   }
@@ -177,7 +178,6 @@ export function useLive2DScene(
   return {
     ready,
     getSprite: () => sprite,
-    getManifest: () => manifest,
     reload: () => { void setupModel() },
   }
 }

@@ -1,4 +1,3 @@
-import { chooseCharacterAfterDelete } from '../../character/editorSafety'
 import { characterErrorReason } from './characterError'
 
 /** 删除流程中可能失败的阶段。 */
@@ -138,11 +137,7 @@ export class CharacterDeletionWorkflow {
         // 以刷新后的列表为准；防御性排除已删除 id，避免过时投影导致回载已删角色。
         const candidates = (refreshedIds ?? availableIdsOf(request))
           .filter(characterId => characterId !== request.targetId)
-        replacementId = chooseCharacterAfterDelete(
-          request.targetId,
-          request.targetId,
-          candidates,
-        )
+        replacementId = candidates[0] ?? null
         if (this.ports.loadReplacement) {
           try {
             await this.ports.loadReplacement(replacementId)

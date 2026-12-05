@@ -8,41 +8,18 @@
  * 背景：Windows 下 convertFileSrc 把整条路径编码为单段，Cubism 自带相对路径解析
  * 失效，故每个引用文件都要单独 convertFileSrc（见 live2dRedirect / loader.live2dFileUrl）。
  */
-import type { Live2DConfig } from '../loader'
+import type { Live2DConfig } from '../../domain/character/definition'
 import { live2dFileUrl } from '../loader'
+import type { Live2DCatalog, Live2DExpressionInfo, Live2DMotionInfo } from '../../application/character/live2dCatalog'
 import { createLogger } from '../../utils/logger'
 
 const log = createLogger('Live2DManifest')
 
-export interface Live2DExpressionInfo { id: string; desc: string }
-export interface Live2DMotionInfo { group: string; count: number; desc: string }
-
 export interface Live2DManifest {
-  /** 角色 id（redirectPath 解析时用） */
   charId: string
-  /** model3.json 相对角色目录的路径 */
-  modelRel: string
-  /** 模型目录相对角色目录的路径（redirectPath 拼接基准） */
   modelRelDir: string
-  /** model3.json 的 asset URL */
-  modelUrl: string
-  /** 解析后的 model3.json（构造 CubismSetting 用） */
   modelJSON: unknown
-  /** 可用表情（自动发现 + 注解描述） */
-  expressions: Live2DExpressionInfo[]
-  /** 可用动作组（自动发现 + 注解描述） */
-  motions: Live2DMotionInfo[]
-  /** 空闲动作组 */
-  idleGroup: string
-  /** 点击反应动作组（可选） */
-  tapGroup?: string
-}
-
-interface Live2DCatalog {
-  expressions: Live2DExpressionInfo[]
-  motions: Live2DMotionInfo[]
-  idleGroup: string
-  tapGroup?: string
+  catalog: Live2DCatalog
 }
 
 /**
@@ -106,7 +83,15 @@ export async function loadLive2DManifest(
   const catalog = buildLive2DCatalog(modelJSON, live2d)
   log.info("live2_dmanifest.load_live2_dmanifest.info", `Live2D 清单: ${charId}, ${catalog.expressions.length} 表情, ${catalog.motions.length} 动作组, idle=${catalog.idleGroup}, tap=${catalog.tapGroup ?? '无'}`, { char_id: charId, catalog_expressions: catalog.expressions.length, catalog_motions: catalog.motions.length, catalog_idle_group: catalog.idleGroup, catalog_tap_group: catalog.tapGroup ?? '无' })
 
-  return { charId, modelRel, modelRelDir, modelUrl, modelJSON, ...catalog }
+  return { charId, modelRelDir, modelJSON, catalog }
+}
+
+/** 只读取编辑器和诊断面板需要的表情与动作目录。 */
+export async function loadLive2DCatalog(
+  charId: string,
+  data: { live2d?: Live2DConfig },
+): Promise<Live2DCatalog> {
+  return (await loadLive2DManifest(charId, data)).catalog
 }
 
 /**
