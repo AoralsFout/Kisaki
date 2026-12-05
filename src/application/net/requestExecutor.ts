@@ -27,7 +27,7 @@ export interface RequestExecution<T> {
   request: HttpRequest
   transport: HttpTransport
   policy: RequestPolicy
-  /** 调用方取消信号；一旦触发立即停止且不再重试。 */
+  /** 调用方取消信号，传给传输与消费，并中断退避。 */
   signal?: AbortSignal
   consume(response: TransportResponse, signal: AbortSignal): Promise<T>
 }
@@ -41,25 +41,27 @@ function isRetryableStatus(status: number): boolean {
   return status === 429 || status >= 500
 }
 
-/** 合并两个 AbortSignal：任一触发则合并信号触发。 */
-function combineAbortSignals(primary: AbortSignal, secondary: AbortSignal): AbortSignal {
-  const controller = new AbortController()
-  if (primary.aborted || secondary.aborted) {
-    controller.abort()
-    return controller.signal
-  }
-  const onAbort = () => controller.abort()
-  primary.addEventListener('abort', onAbort, { once: true })
-  secondary.addEventListener('abort', onAbort, { once: true })
-  return controller.signal
+function throwIfCancelled(signal?: AbortSignal): void {
+  if (signal?.aborted) throw toRequestError(signal.reason, { callerAborted: true })
 }
 
-function delayMs(base: number, attempt: number): number {
-  return Math.min(base * attempt, MAX_BACKOFF_MS)
+function throwIfTimedOut(signal: AbortSignal, retryable: boolean): void {
+  if (signal.aborted) throw new RequestError('timeout', '请求超时', { cause: signal.reason, retryable })
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms))
+function waitForRetry(ms: number, signal?: AbortSignal): Promise<void> {
+  throwIfCancelled(signal)
+  return new Promise((resolve, reject) => {
+    function abort() {
+      clearTimeout(timer)
+      reject(toRequestError(signal?.reason, { callerAborted: true }))
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', abort, { once: true })
+  })
 }
 
 /**
@@ -78,38 +80,44 @@ export class RequestExecutor {
     const retryableStatus = policy.isRetryableStatus ?? isRetryableStatus
 
     for (let attempt = 1; ; attempt++) {
-      const timeout = new AbortController()
-      const timer = policy.timeoutMs === null
-        ? null
-        : setTimeout(() => timeout.abort(), policy.timeoutMs)
-      const signal = callerSignal ? combineAbortSignals(callerSignal, timeout.signal) : timeout.signal
+      throwIfCancelled(callerSignal)
+      const controller = new AbortController()
+      const abortAttempt = () => controller.abort()
+      const timer = policy.timeoutMs === null ? null : setTimeout(abortAttempt, policy.timeoutMs)
+      callerSignal?.addEventListener('abort', abortAttempt, { once: true })
 
       try {
-        const response = await transport.send(request, signal)
+        const response = await transport.send(request, controller.signal)
+        throwIfCancelled(callerSignal)
+        throwIfTimedOut(controller.signal, true)
         if (!response.ok && retryableStatus(response.status) && attempt < maxAttempts) {
-          this.telemetry?.attemptFailed({
-            label: policy.label,
-            attempt,
-            error: new RequestError('http', `HTTP ${response.status}`, {
-              status: response.status,
-              retryable: true,
-            }),
+          throw new RequestError('http', `HTTP ${response.status}`, {
+            status: response.status,
+            retryable: true,
           })
-          await sleep(delayMs(backoffBase, attempt))
-          continue
         }
 
-        const result = await consume(response, signal)
+        const result = await consume(response, controller.signal)
+        throwIfCancelled(callerSignal)
+        // 消费方可能已经向界面交付结果，此时超时不能重放这次请求。
+        throwIfTimedOut(controller.signal, false)
         this.telemetry?.completed({ label: policy.label, attempt })
         return result
       } catch (cause) {
-        const error = toRequestError(cause, { callerAborted: callerSignal?.aborted === true })
+        const error = toRequestError(cause, {
+          callerAborted: callerSignal?.aborted === true,
+          attemptTimedOut: controller.signal.aborted,
+        })
         if (error.kind === 'cancelled' || !error.retryable || attempt >= maxAttempts) throw error
         this.telemetry?.attemptFailed({ label: policy.label, attempt, error })
-        await sleep(delayMs(backoffBase, attempt))
       } finally {
         if (timer !== null) clearTimeout(timer)
+        callerSignal?.removeEventListener('abort', abortAttempt)
       }
+
+      // 关闭重试前未消费的响应体，再进入可取消的退避。
+      abortAttempt()
+      await waitForRetry(Math.min(backoffBase * attempt, MAX_BACKOFF_MS), callerSignal)
     }
   }
 }

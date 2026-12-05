@@ -629,12 +629,8 @@ describe('architecture boundaries', () => {
   })
 
   it('keeps outbound request policy in the shared executor', () => {
-    const executor = readFileSync(join(SOURCE_ROOT, 'application', 'net', 'requestExecutor.ts'), 'utf8')
-    expect(executor).toContain('combineAbortSignals')
-    expect(executor).toContain('maxAttempts')
-
     // 业务层不得再自行实现超时/重试/传输选择
-    for (const relativePath of ['ai/client.ts', 'agent/tools/searchHttp.ts']) {
+    for (const relativePath of ['ai/client.ts', 'agent/tools/searchHttp.ts', 'agent/tools/weather.ts', 'tts/api.ts']) {
       const source = readFileSync(join(SOURCE_ROOT, ...relativePath.split('/')), 'utf8')
       expect(source).toMatch(/\b(?:requestExecutor|executor)\.run/)
       expect(source).not.toContain('AbortSignal.timeout')

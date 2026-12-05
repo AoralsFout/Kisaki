@@ -277,7 +277,10 @@ export async function chat(
                     { reasoningContent = val; break }
                 }
               }
-              if (reasoningContent) callbacks.onThinking?.(reasoningContent)
+              if (reasoningContent && callbacks.onThinking) {
+                receivedAny = true
+                callbacks.onThinking(reasoningContent)
+              }
 
               // ---- 工具调用（流式 delta）----
               if (delta?.tool_calls) {

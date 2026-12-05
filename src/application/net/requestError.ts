@@ -37,15 +37,23 @@ export class RequestError extends Error {
 /** 把 fetch / invoke / 自定义错误归一化为 RequestError。 */
 export function toRequestError(
   cause: unknown,
-  options: { callerAborted?: boolean } = {},
+  options: { callerAborted?: boolean; attemptTimedOut?: boolean } = {},
 ): RequestError {
+  if (options.callerAborted) {
+    if (cause instanceof RequestError && cause.kind === 'cancelled') return cause
+    return new RequestError('cancelled', '请求已取消', { cause })
+  }
+  if (options.attemptTimedOut && !(cause instanceof RequestError && cause.kind === 'timeout')) {
+    return new RequestError('timeout', '请求超时', {
+      cause,
+      retryable: cause instanceof RequestError ? cause.retryable : true,
+    })
+  }
   if (cause instanceof RequestError) return cause
 
   const name = (cause as Error | undefined)?.name
   if (name === 'AbortError' || name === 'TimeoutError') {
-    return options.callerAborted
-      ? new RequestError('cancelled', '请求已取消', { cause, retryable: false })
-      : new RequestError('timeout', '请求超时', { cause })
+    return new RequestError('timeout', '请求超时', { cause })
   }
 
   const message = (cause as Error | undefined)?.message || String(cause)

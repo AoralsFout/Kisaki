@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const resolveSecretMock = vi.hoisted(() => vi.fn())
 vi.mock('../../utils/secretStore', () => ({
@@ -33,6 +33,10 @@ describe('chat stream tool call deltas', () => {
     saveConfig({ baseURL: 'http://localhost/v1', apiKey: 'test-key', model: 'test-model' })
   })
 
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   it('emits accumulated tool call snapshots while say arguments are streaming', async () => {
     const body = sseStream([
       'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"say","arguments":"{\\"voice\\":\\"こんにちは\\",\\"display\\":\\"你"}}]}}]}\n\n',
@@ -55,6 +59,31 @@ describe('chat stream tool call deltas', () => {
     expect(snapshots).toHaveLength(2)
     expect(snapshots[0]).toContain('"display":"你')
     expect(snapshots[1]).toContain('"display":"你好"')
-    vi.unstubAllGlobals()
+  })
+
+  it('交付思考片段后断流时报错一次，且不重新请求模型', async () => {
+    const encoder = new TextEncoder()
+    const failure = new Error('流中断')
+    let breakStream = () => {}
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"reasoning_content":"正在分析"}}]}\n\n'))
+        breakStream = () => controller.error(failure)
+      },
+    })
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(body, { status: 200 }))
+      .mockResolvedValue(new Response(sseStream(['data: [DONE]\n\n']), { status: 200 }))
+    vi.stubGlobal('fetch', fetch)
+    const onThinking = vi.fn(breakStream)
+    const onDone = vi.fn()
+    const onError = vi.fn()
+
+    await chat([{ role: 'user', content: 'hi' }], { onThinking, onDone, onError, onChunk: vi.fn() })
+
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(onThinking).toHaveBeenCalledExactlyOnceWith('正在分析')
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cause: failure, retryable: false }))
+    expect(onDone).not.toHaveBeenCalled()
   })
 })
