@@ -12,7 +12,7 @@ export class SessionCollection {
 
   private constructor(initial: SessionAggregate[], currentSessionId: string) {
     for (const session of initial) {
-      const id = session.snapshot().id
+      const id = session.id
       if (this.sessions.has(id)) throw new Error(`Duplicate session id: ${id}`)
       this.sessions.set(id, session)
     }
@@ -22,7 +22,7 @@ export class SessionCollection {
   }
 
   static create(initial: SessionAggregate): SessionCollection {
-    return new SessionCollection([initial], initial.snapshot().id)
+    return new SessionCollection([initial], initial.id)
   }
 
   static restore(document: unknown): SessionCollection {
@@ -36,6 +36,11 @@ export class SessionCollection {
       document.sessions.map(snapshot => SessionAggregate.restore(snapshot)),
       document.currentSessionId,
     )
+  }
+
+  fork(): SessionCollection {
+    const sessions = [...this.sessions.values()].map(session => session.fork())
+    return new SessionCollection(sessions, this.currentId)
   }
 
   current(): SessionAggregate {
@@ -55,7 +60,7 @@ export class SessionCollection {
   }
 
   add(session: SessionAggregate, makeCurrent = true): void {
-    const id = session.snapshot().id
+    const id = session.id
     if (this.sessions.has(id)) throw new Error(`Duplicate session id: ${id}`)
     this.sessions.set(id, session)
     if (makeCurrent) this.currentId = id

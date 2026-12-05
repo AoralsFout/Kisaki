@@ -226,7 +226,6 @@ export class SessionAggregate {
 
   private constructor(snapshot: ConversationSessionSnapshot) {
     this.state = clone(snapshot)
-    this.assertInvariants()
   }
 
   static create(options: CreateSessionOptions): SessionAggregate {
@@ -249,7 +248,18 @@ export class SessionAggregate {
 
   static restore(snapshot: unknown): SessionAggregate {
     assertSnapshotShape(snapshot)
-    return new SessionAggregate({ ...snapshot, character: snapshot.character ?? null })
+    const session = new SessionAggregate({ ...snapshot, character: snapshot.character ?? null })
+    session.assertInvariants()
+    return session
+  }
+
+  get id(): string {
+    return this.state.id
+  }
+
+  /** 为应用服务的待保存命令建立独立副本。 */
+  fork(): SessionAggregate {
+    return new SessionAggregate(this.state)
   }
 
   snapshot(): ConversationSessionSnapshot {
@@ -580,6 +590,14 @@ export class SessionAggregate {
     assertNonEmpty(event.eventId, 'event id')
     if (this.state.timeline.some(item => item.eventId === event.eventId)) {
       throw new Error(`Duplicate event id: ${event.eventId}`)
+    }
+    if (event.type === 'user-message-accepted' || event.type === 'assistant-message-committed') {
+      if (this.state.timeline.some(item => (
+        (item.type === 'user-message-accepted' || item.type === 'assistant-message-committed')
+        && item.messageId === event.messageId
+      ))) {
+        throw new Error(`Session contains duplicate message id: ${event.messageId}`)
+      }
     }
     this.state.timeline.push(clone(event))
     this.state.updatedAt = Math.max(this.state.updatedAt, event.occurredAt)

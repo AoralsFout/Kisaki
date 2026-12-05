@@ -10,6 +10,7 @@
 | [0002](0002-timeline-model-history-source.md) | 时间线投影是模型历史的唯一来源 | 已接受 | 2026-09-22 |
 | [0003](0003-tool-contract-owner.md) | 工具协议契约归属 domain/tools | 已接受 | 2026-09-22 |
 | [0004](0004-conversation-composition-direction.md) | 前端组合根向 ChatStore 注入回合 | 已接受 | 2026-12-06 |
+| [0005](0005-publish-session-after-save.md) | 会话保存成功后发布快照 | 已接受 | 2026-12-06 |
 
 ## 编号约定
 

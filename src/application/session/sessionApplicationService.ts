@@ -31,7 +31,7 @@ export interface CreateSessionCommand {
 
 /**
  * 协调会话列表相关的命令与持久化。
- * 展示层只观察快照，从不直接修改聚合。
+ * 快照只包含已从仓储载入或保存成功的会话数据。
  */
 export class SessionApplicationService {
   private collection: SessionCollection | null = null
@@ -39,26 +39,21 @@ export class SessionApplicationService {
 
   constructor(private readonly dependencies: SessionApplicationDependencies) {}
 
-  async initialize(defaultTitle: string): Promise<SessionDocument> {
-    const saved = await this.dependencies.repository.load()
-    if (saved) {
-      this.collection = SessionCollection.restore(saved)
+  initialize(defaultTitle: string): Promise<SessionDocument> {
+    return this.enqueue(async () => {
+      const saved = await this.dependencies.repository.load()
+      if (saved) {
+        this.collection = SessionCollection.restore(saved)
+      } else {
+        const session = SessionAggregate.create({
+          id: this.dependencies.nextId(),
+          title: defaultTitle,
+          now: this.dependencies.now(),
+        })
+        await this.saveAndPublish(SessionCollection.create(session))
+      }
       return this.snapshot()
-    }
-
-    const session = SessionAggregate.create({
-      id: this.dependencies.nextId(),
-      title: defaultTitle,
-      now: this.dependencies.now(),
     })
-    this.collection = SessionCollection.create(session)
-    try {
-      await this.persist()
-    } catch (error) {
-      this.collection = null
-      throw error
-    }
-    return this.snapshot()
   }
 
   snapshot(): SessionDocument {
@@ -70,55 +65,55 @@ export class SessionApplicationService {
   }
 
   async create(command: CreateSessionCommand): Promise<ConversationSessionSnapshot> {
-    const session = SessionAggregate.create({
-      id: this.dependencies.nextId(),
-      title: command.title,
-      characterId: command.characterId,
-      workspaceGrantId: command.workspaceGrantId,
-      now: this.dependencies.now(),
-    })
-    return this.commit(() => {
-      this.requireCollection().add(session)
+    return this.commit(collection => {
+      const session = SessionAggregate.create({
+        id: this.dependencies.nextId(),
+        title: command.title,
+        characterId: command.characterId,
+        workspaceGrantId: command.workspaceGrantId,
+        now: this.dependencies.now(),
+      })
+      collection.add(session)
       return session.snapshot()
     })
   }
 
   async switchTo(sessionId: string): Promise<ConversationSessionSnapshot> {
-    return this.commit(() => {
-      this.requireCollection().switchTo(sessionId)
-      return this.current()
+    return this.commit(collection => {
+      collection.switchTo(sessionId)
+      return collection.current().snapshot()
     })
   }
 
   async rename(sessionId: string, title: string): Promise<void> {
-    await this.commit(() => {
-      this.requireCollection().get(sessionId).rename(title, this.dependencies.now())
+    await this.commit(collection => {
+      collection.get(sessionId).rename(title, this.dependencies.now())
     })
   }
 
   async delete(sessionId: string): Promise<ConversationSessionSnapshot> {
-    return this.commit(() => {
-      this.requireCollection().delete(sessionId)
-      return this.current()
+    return this.commit(collection => {
+      collection.delete(sessionId)
+      return collection.current().snapshot()
     })
   }
 
   async bindCharacter(sessionId: string, characterId: string | null): Promise<void> {
-    await this.commit(() => {
-      this.requireCollection().get(sessionId).bindCharacter(characterId, this.dependencies.now())
+    await this.commit(collection => {
+      collection.get(sessionId).bindCharacter(characterId, this.dependencies.now())
     })
   }
 
   /** 记住会话离开时的外观，切回该会话时即可恢复。 */
   async setCharacterState(sessionId: string, character: CharacterLookSnapshot | null): Promise<void> {
-    await this.commit(() => {
-      this.requireCollection().get(sessionId).setCharacterState(character, this.dependencies.now())
+    await this.commit(collection => {
+      collection.get(sessionId).setCharacterState(character, this.dependencies.now())
     })
   }
 
   async setWorkspaceGrant(sessionId: string, workspaceGrantId: string | null): Promise<void> {
-    await this.commit(() => {
-      this.requireCollection().get(sessionId).setWorkspaceGrant(workspaceGrantId, this.dependencies.now())
+    await this.commit(collection => {
+      collection.get(sessionId).setWorkspaceGrant(workspaceGrantId, this.dependencies.now())
     })
   }
 
@@ -127,8 +122,8 @@ export class SessionApplicationService {
     message: { messageId: string; text: string; images?: ConversationImage[] },
     characterId?: string | null,
   ): Promise<void> {
-    await this.commit(() => {
-      const session = this.requireCollection().get(sessionId)
+    await this.commit(collection => {
+      const session = collection.get(sessionId)
       if (!session.snapshot().characterLocked && characterId !== undefined) {
         session.bindCharacter(characterId, this.dependencies.now())
       }
@@ -140,8 +135,8 @@ export class SessionApplicationService {
     sessionId: string,
     step: { stepId: string; calls: RecordedToolCall[]; visibleText?: string },
   ): Promise<void> {
-    await this.commit(() => {
-      this.requireCollection().get(sessionId).recordToolCalls(this.eventIdentity(), step)
+    await this.commit(collection => {
+      collection.get(sessionId).recordToolCalls(this.eventIdentity(), step)
     })
   }
 
@@ -149,8 +144,8 @@ export class SessionApplicationService {
     sessionId: string,
     result: Omit<ToolExecutionCompleted, keyof EventIdentity | 'type'>,
   ): Promise<void> {
-    await this.commit(() => {
-      this.requireCollection().get(sessionId).recordToolResult(this.eventIdentity(), result)
+    await this.commit(collection => {
+      collection.get(sessionId).recordToolResult(this.eventIdentity(), result)
     })
   }
 
@@ -158,8 +153,8 @@ export class SessionApplicationService {
     sessionId: string,
     message: Omit<AssistantMessageCommitted, keyof EventIdentity | 'type'>,
   ): Promise<void> {
-    await this.commit(() => {
-      this.requireCollection().get(sessionId).commitAssistantMessage(this.eventIdentity(), message)
+    await this.commit(collection => {
+      collection.get(sessionId).commitAssistantMessage(this.eventIdentity(), message)
     })
   }
 
@@ -167,8 +162,8 @@ export class SessionApplicationService {
     sessionId: string,
     revision: { messageId: string; display?: string; voice?: string },
   ): Promise<void> {
-    await this.commit(() => {
-      this.requireCollection().get(sessionId).reviseAssistantMessage(this.eventIdentity(), revision)
+    await this.commit(collection => {
+      collection.get(sessionId).reviseAssistantMessage(this.eventIdentity(), revision)
     })
   }
 
@@ -176,8 +171,8 @@ export class SessionApplicationService {
     sessionId: string,
     compaction: { summary: string; summarizedEventIds?: string[]; summarizedRounds?: number },
   ): Promise<void> {
-    await this.commit(() => {
-      const session = this.requireCollection().get(sessionId)
+    await this.commit(collection => {
+      const session = collection.get(sessionId)
       session.compactContext(this.eventIdentity(), {
         summary: compaction.summary,
         summarizedEventIds: compaction.summarizedEventIds
@@ -187,14 +182,14 @@ export class SessionApplicationService {
   }
 
   async addCheckpoint(sessionId: string, checkpoint: SessionCheckpoint): Promise<void> {
-    await this.commit(() => {
-      this.requireCollection().get(sessionId).addCheckpoint(checkpoint, this.dependencies.now())
+    await this.commit(collection => {
+      collection.get(sessionId).addCheckpoint(checkpoint, this.dependencies.now())
     })
   }
 
   async markCheckpointWorkspaceChanges(sessionId: string, checkpointId: string): Promise<void> {
-    await this.commit(() => {
-      this.requireCollection().get(sessionId).markCheckpointWorkspaceChanges(
+    await this.commit(collection => {
+      collection.get(sessionId).markCheckpointWorkspaceChanges(
         checkpointId,
         this.dependencies.now(),
       )
@@ -202,33 +197,33 @@ export class SessionApplicationService {
   }
 
   async clearConversation(sessionId: string): Promise<ClearedConversationResult> {
-    return this.commit(() => (
-      this.requireCollection().get(sessionId).clearConversation(this.dependencies.now())
+    return this.commit(collection => (
+      collection.get(sessionId).clearConversation(this.dependencies.now())
     ))
   }
 
   async rollbackToUserMessage(sessionId: string, messageId: string): Promise<SessionRollbackResult> {
-    return this.commit(() => (
-      this.requireCollection().get(sessionId).rollbackToUserMessage(messageId, this.dependencies.now())
+    return this.commit(collection => (
+      collection.get(sessionId).rollbackToUserMessage(messageId, this.dependencies.now())
     ))
   }
 
-  private async persist(): Promise<void> {
-    await this.dependencies.repository.save(this.snapshot())
+  private async saveAndPublish(collection: SessionCollection): Promise<void> {
+    await this.dependencies.repository.save(collection.snapshot())
+    this.collection = collection
   }
 
-  private async commit<T>(mutation: () => T): Promise<T> {
-    const operation = this.commandTail.then(async () => {
-      const before = this.snapshot()
-      try {
-        const result = mutation()
-        await this.persist()
-        return result
-      } catch (error) {
-        this.collection = SessionCollection.restore(before)
-        throw error
-      }
+  private commit<T>(mutation: (collection: SessionCollection) => T): Promise<T> {
+    return this.enqueue(async () => {
+      const draft = this.requireCollection().fork()
+      const result = mutation(draft)
+      await this.saveAndPublish(draft)
+      return result
     })
+  }
+
+  private enqueue<T>(run: () => Promise<T>): Promise<T> {
+    const operation = this.commandTail.then(run)
     this.commandTail = operation.then(() => undefined, () => undefined)
     return operation
   }

@@ -37,6 +37,43 @@ describe('SessionApplicationService', () => {
     expect(repository.save).toHaveBeenCalledOnce()
   })
 
+  it('并发初始化只在首次文档保存后发布会话状态', async () => {
+    const { repository, service } = setup()
+    let release!: () => void
+    let saveStarted!: () => void
+    const blocked = new Promise<void>(resolve => { release = resolve })
+    const saving = new Promise<void>(resolve => { saveStarted = resolve })
+    repository.save.mockImplementationOnce(async document => {
+      saveStarted()
+      await blocked
+      repository.document = structuredClone(document)
+    })
+
+    const first = service.initialize('First')
+    const second = service.initialize('Second')
+    await saving
+    try {
+      expect(repository.save).toHaveBeenCalledOnce()
+      expect(() => service.snapshot()).toThrow('not initialized')
+    } finally {
+      release()
+    }
+
+    expect(await first).toEqual(await second)
+    expect(repository.save).toHaveBeenCalledOnce()
+    expect(service.current().title).toBe('First')
+  })
+
+  it('在初始化期间创建会话时按队列顺序分配 ID 和时间', async () => {
+    const { service } = setup()
+    const initializing = service.initialize('First')
+    const creating = service.create({ title: 'Second' })
+
+    await expect(initializing).resolves.toMatchObject({ currentSessionId: 'session-1' })
+    await expect(creating).resolves.toMatchObject({ id: 'session-2', title: 'Second' })
+    expect(service.snapshot().sessions.map(session => session.title)).toEqual(['First', 'Second'])
+  })
+
   it('coordinates create, switch, rename, and delete through one owner', async () => {
     const { repository, service } = setup()
     await service.initialize('First')
@@ -215,11 +252,52 @@ describe('SessionApplicationService', () => {
     const renaming = service.rename('session-1', 'Renamed')
     await Promise.resolve()
     expect(repository.save).toHaveBeenCalledTimes(1)
+    expect(service.current().id).toBe('session-1')
+    expect(service.snapshot().sessions.map(session => session.title)).toEqual(['First'])
 
     releaseCreate()
     await Promise.all([creating, renaming])
 
     expect(repository.document?.sessions.map(session => session.title)).toEqual(['Renamed', 'Second'])
+  })
+
+  it('保存失败的消息不会出现在可见时间线，下一条命令仍可提交', async () => {
+    const { repository, service } = setup()
+    await service.initialize('First')
+    let fail!: (error: Error) => void
+    const blocked = new Promise<void>((_resolve, reject) => { fail = reject })
+    repository.save.mockImplementationOnce(() => blocked)
+
+    const sending = service.acceptUserMessage('session-1', { messageId: 'unsaved', text: 'Unsaved' })
+    const rejected = expect(sending).rejects.toThrow('disk full')
+    await Promise.resolve()
+    const visibleDuringWrite = service.current()
+    const next = service.acceptUserMessage('session-1', { messageId: 'saved', text: 'Saved' })
+    fail(new Error('disk full'))
+    await rejected
+    await next
+
+    expect(visibleDuringWrite.timeline).toEqual([])
+    expect(visibleDuringWrite.characterLocked).toBe(false)
+    expect(service.current().timeline).toEqual([expect.objectContaining({ messageId: 'saved' })])
+    expect(repository.document?.sessions[0]).toEqual(service.current())
+  })
+
+  it('内存仓储与 v2 持久化都禁止重复消息 id，拒绝后仍能清空会话', async () => {
+    const { repository, service } = setup()
+    await service.initialize('First')
+    await service.acceptUserMessage('session-1', { messageId: 'message', text: 'First' })
+
+    await expect(service.commitAssistantMessage('session-1', {
+      messageId: 'message',
+      display: 'Duplicate',
+      source: 'say',
+    })).rejects.toThrow('duplicate message id')
+
+    expect(repository.save).toHaveBeenCalledTimes(2)
+    expect(service.current().timeline).toHaveLength(1)
+    await service.clearConversation('session-1')
+    expect(service.current().timeline).toEqual([])
   })
 
   it('persists rollback as one command and returns its external recovery plan', async () => {
