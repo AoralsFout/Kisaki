@@ -20,7 +20,7 @@
 
 ### 前置要求
 
-- [Node.js 18+](https://nodejs.org)
+- Node.js，使用与 CI 相同的版本约束。 [package.json](./package.json)
 - [Rust](https://www.rust-lang.org/tools/install)
 - Windows / macOS / Linux
 
@@ -46,8 +46,8 @@
 git clone https://github.com/AoralsFout/Kisaki.git
 cd Kisaki
 
-# 安装依赖
-npm install
+# 按锁文件安装依赖
+npm ci
 
 # 开发模式
 npm run tauri dev
@@ -159,10 +159,7 @@ Live2D 角色目录结构：
 - [隐私说明](./PRIVACY.md)
 - [安全政策](./SECURITY.md)
 - [第三方许可](./THIRD_PARTY_NOTICES.md)
-- [更新记录](./CHANGELOG.md)
-- [发布基线](./docs/release-readiness.md)
-- [RC 验收矩阵](./docs/rc-test-matrix.md)
-- [发布与回滚手册](./docs/release-runbook.md)
+- [版本与更新记录](https://github.com/AoralsFout/Kisaki/releases)
 
 ## 🔗 链接
 

@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: package.json
           cache: npm
       - name: Install npm dependencies
         run: npm ci
@@ -32,7 +32,6 @@ jobs:
       - name: Release preflight
         if: ${{ startsWith(github.ref, 'refs/tags/v') }}
         run: npm run release:preflight -- "${{ github.ref_name }}"
-      # 已记录且不可利用于打包运行时的间接 high/moderate 见 docs/dependency-risk-acceptance.md。
       # 新增 critical 漏洞直接阻止合并与发布。
       - name: Audit production npm dependencies
         run: npm audit --omit=dev --audit-level=critical
@@ -94,7 +93,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: package.json
           cache: npm
 
       - name: Setup Rust
@@ -158,7 +157,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: package.json
 
       - name: Install npm dependencies
         run: npm ci
