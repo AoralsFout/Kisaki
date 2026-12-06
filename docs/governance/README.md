@@ -22,10 +22,9 @@ flowchart LR
   Adapters --> Stores
   Application --> Domain["领域与共享契约"]
   Adapters --> Bridge
-  Tool["voice-upload-server"] --> Uploads["独立 Node 服务和本地上传目录"]
 ```
 
-从当前 `src` 的 生产 TypeScript / Vue 模块提取静态导入、再导出、类型引用和可静态解析的动态导入。下表按第一层目录汇总边，组内引用省略。目录级双向边说明职责有交叉，文件级依赖图负责检测实际循环。
+从当前 `src` 的生产 TypeScript / Vue 模块提取静态导入、再导出、类型引用和可静态解析的动态导入。下表按第一层目录汇总边，组内引用省略。目录级双向边说明职责有交叉，文件级依赖图负责检测实际循环。
 
 | 入口或目录 | 直接依赖的本地模块组 |
 | --- | --- |
@@ -78,7 +77,6 @@ Rust 侧 `lib.rs` 注册命令、插件和窗口事件。下表列出生产模�
 | 日志和诊断 | `shared/log-schema-v2.json`、前端 logger、原生 `log.rs` | 共享日志条目 v2 契约，生成 TypeScript 声明和跨端样本。WebView 和 Rust 各自接收运行时日志 |
 | 界面设计与偏好 | `styles/tokens.css`、`styles/ui.css`、`components/ui`、`i18n/locales` | Vue + Pinia + vue-i18n。视图保留窗口布局、焦点和局部表单状态。较旧的 WebView 使用系统滚动条 |
 | 构建、发布与资产 | `.github/workflows/build.yml`、`scripts`、`characters/release-allowlist.json` | npm + Vite + TypeScript，Cargo + Tauri。CI 在 Windows、macOS、Linux 验证。tag 发布生成安装包、更新清单、校验和与角色包 |
-| 音色克隆上传服务 | `voice-upload-server/server.js` 与其独立页面 | Node HTTP 服务，本地上传文件与 HTTP 下载，供需要可访问 URL 的语音克隆流程。桌面程序入口及发布 CI 无调用 |
 
 ## 自动验证
 
