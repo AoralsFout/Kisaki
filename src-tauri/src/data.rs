@@ -1,16 +1,18 @@
 //! 应用数据备份、恢复与清除。
 //!
 //! 备份包含角色、会话和前端传入的非敏感设置；不包含 API Key、密钥链条目、
-//! 日志或 AI 工作区文件。恢复前会把现有角色与会话保留到 cache/recovery-*。
+//! 日志或 AI 工作区文件。导入先暂存，启动时在事务记录下恢复。
 
+use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::io::{self, BufRead, BufReader, Write};
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
 use crate::app_paths::AppPaths;
+use crate::atomic_file;
 
 const FORMAT_VERSION: u32 = 2;
 const MAX_ENTRIES: usize = 100_000;
@@ -144,21 +146,6 @@ fn allowed_backup_path(path: &Path) -> bool {
         || path.starts_with("characters")
 }
 
-fn copy_tree(source: &Path, dest: &Path) -> Result<(), String> {
-    fs::create_dir_all(dest).map_err(|e| e.to_string())?;
-    for entry in fs::read_dir(source).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let target = dest.join(entry.file_name());
-        let file_type = entry.file_type().map_err(|e| e.to_string())?;
-        if file_type.is_dir() {
-            copy_tree(&entry.path(), &target)?;
-        } else if file_type.is_file() {
-            fs::copy(entry.path(), target).map_err(|e| e.to_string())?;
-        }
-    }
-    Ok(())
-}
-
 fn remove_directory_in(directory: &Path, allowed_root: &Path) -> io::Result<()> {
     let directory = std::path::absolute(directory)?;
     let root = allowed_root.canonicalize()?;
@@ -173,127 +160,393 @@ fn remove_directory_in(directory: &Path, allowed_root: &Path) -> io::Result<()> 
     fs::remove_dir_all(directory)
 }
 
+type Preferences = BTreeMap<String, String>;
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub(crate) enum BackupAction {
+    Ready,
+    Wait,
+    Apply {
+        settings: Preferences,
+    },
+    Restore {
+        settings: Option<Preferences>,
+        imported: Preferences,
+    },
+    Blocked {
+        error: String,
+    },
+}
+
+/// 启动时的导入状态。主窗口提交偏好前，其他窗口等待启动。
+pub(crate) struct BackupBoot {
+    action: Mutex<BackupAction>,
+}
+
+impl BackupBoot {
+    pub(crate) fn new(paths: &AppPaths) -> Self {
+        let action =
+            begin_backup_startup(paths).unwrap_or_else(|error| BackupAction::Blocked { error });
+        Self {
+            action: Mutex::new(action),
+        }
+    }
+}
+
+fn pending_import(paths: &AppPaths) -> PathBuf {
+    paths.sessions_dir().join("pending-backup-import")
+}
+
+fn read_settings(path: &Path) -> Result<Preferences, String> {
+    let raw = fs::read_to_string(path).map_err(|error| format!("读取备份设置失败: {error}"))?;
+    parse_settings(&raw)
+}
+
+fn parse_settings(raw: &str) -> Result<Preferences, String> {
+    if raw.len() > MAX_SETTINGS_BYTES {
+        return Err("备份设置过大".into());
+    }
+    serde_json::from_str(raw).map_err(|_| "备份设置损坏".into())
+}
+
 #[tauri::command]
 pub(crate) fn import_data_backup(
     paths: tauri::State<'_, Arc<AppPaths>>,
+    boot: tauri::State<'_, BackupBoot>,
     src_path: String,
-) -> Result<String, String> {
-    import(&paths, &src_path)
+) -> Result<(), String> {
+    if cfg!(debug_assertions) {
+        return Err("开发模式禁止导入整库备份，避免替换仓库中的角色资源".into());
+    }
+    let action = boot.action.lock().map_err(|_| "无法读取备份进度")?;
+    if !matches!(*action, BackupAction::Ready) {
+        return Err("请先完成正在恢复的备份".into());
+    }
+    prepare_import(&paths, &src_path)
 }
 
-pub(crate) fn import(paths: &AppPaths, src_path: &str) -> Result<String, String> {
+fn prepare_import(paths: &AppPaths, src_path: &str) -> Result<(), String> {
+    let pending = pending_import(paths);
+    if pending.try_exists().map_err(|error| error.to_string())? {
+        return Err("已有等待恢复的备份，请先重新启动".into());
+    }
+    let candidate = paths
+        .sessions_dir()
+        .join(format!("backup-stage-{}", uuid::Uuid::new_v4()));
+    let result = (|| {
+        let incoming = candidate.join("incoming");
+        fs::create_dir_all(&incoming).map_err(|error| error.to_string())?;
+        unpack_backup(src_path, &incoming)?;
+        fs::rename(&candidate, &pending).map_err(|error| format!("暂存备份失败: {error}"))
+    })();
+    if result.is_err() && candidate.exists() {
+        let _ = remove_directory_in(&candidate, paths.sessions_dir());
+    }
+    result
+}
+
+fn unpack_backup(src_path: &str, stage: &Path) -> Result<(), String> {
     let file = fs::File::open(src_path).map_err(|e| format!("打开备份失败: {e}"))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("解析备份失败: {e}"))?;
     if archive.len() > MAX_ENTRIES {
         return Err("备份条目过多".to_string());
     }
 
-    let stage = paths
-        .backups_dir()
-        .join(format!("data-import-{}", uuid::Uuid::new_v4()));
-    fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
-    let result = (|| {
-        let mut total = 0_u64;
-        for i in 0..archive.len() {
-            let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-            let rel = entry
-                .enclosed_name()
-                .ok_or_else(|| "备份包含不安全路径".to_string())?
-                .to_path_buf();
-            if !allowed_backup_path(&rel) {
-                return Err(format!("备份包含未知条目: {}", rel.display()));
-            }
-            if entry.size() > MAX_ENTRY_BYTES
-                || total.saturating_add(entry.size()) > MAX_TOTAL_BYTES
-            {
-                return Err("备份解压大小超过上限".to_string());
-            }
-            total += entry.size();
-            let target = stage.join(&rel);
-            if entry.is_dir() {
-                fs::create_dir_all(&target).map_err(|e| e.to_string())?;
-                continue;
-            }
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            }
-            let mut out = fs::File::create(target).map_err(|e| e.to_string())?;
-            std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
-        }
-
-        let manifest: BackupManifest = serde_json::from_str(
-            &fs::read_to_string(stage.join("manifest.json"))
-                .map_err(|_| "备份缺少 manifest.json".to_string())?,
-        )
-        .map_err(|_| "备份清单损坏".to_string())?;
-        if manifest.format_version != FORMAT_VERSION || manifest.includes_secrets {
-            return Err("不支持的备份格式".to_string());
-        }
-        let settings = fs::read_to_string(stage.join("settings.json"))
-            .map_err(|_| "备份缺少 settings.json".to_string())?;
-        if !serde_json::from_str::<serde_json::Value>(&settings)
-            .map(|v| v.is_object())
-            .unwrap_or(false)
+    let mut total = 0_u64;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        let rel = entry
+            .enclosed_name()
+            .ok_or_else(|| "备份包含不安全路径".to_string())?
+            .to_path_buf();
+        if !allowed_backup_path(&rel)
+            || rel
+                .components()
+                .any(|part| !matches!(part, Component::Normal(_)))
         {
-            return Err("备份设置损坏".to_string());
+            return Err(format!("备份包含未知条目: {}", rel.display()));
         }
-        let staged_sessions = stage.join("sessions-v2.json");
-        if staged_sessions.exists() {
-            let session_document = serde_json::from_str::<serde_json::Value>(
-                &fs::read_to_string(&staged_sessions).map_err(|e| e.to_string())?,
-            )
-            .map_err(|_| "备份会话数据损坏".to_string())?;
-            if session_document
-                .get("schemaVersion")
-                .and_then(|value| value.as_u64())
-                != Some(2)
-                || !session_document
-                    .get("sessions")
-                    .map(|value| value.is_array())
-                    .unwrap_or(false)
-                || !session_document
-                    .get("currentSessionId")
-                    .map(|value| value.is_string())
-                    .unwrap_or(false)
-            {
-                return Err("备份会话格式不受支持".to_string());
+        if entry.size() > MAX_ENTRY_BYTES || total.saturating_add(entry.size()) > MAX_TOTAL_BYTES {
+            return Err("备份解压大小超过上限".to_string());
+        }
+        total += entry.size();
+        let target = stage.join(&rel);
+        if entry.is_dir() {
+            fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let mut out = fs::File::create(target).map_err(|e| e.to_string())?;
+        std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+    }
+
+    let manifest: BackupManifest = serde_json::from_str(
+        &fs::read_to_string(stage.join("manifest.json"))
+            .map_err(|_| "备份缺少 manifest.json".to_string())?,
+    )
+    .map_err(|_| "备份清单损坏".to_string())?;
+    if manifest.format_version != FORMAT_VERSION || manifest.includes_secrets {
+        return Err("不支持的备份格式".to_string());
+    }
+    read_settings(&stage.join("settings.json"))?;
+    let staged_sessions = stage.join("sessions-v2.json");
+    if staged_sessions.exists() {
+        let session_document = serde_json::from_str::<serde_json::Value>(
+            &fs::read_to_string(&staged_sessions).map_err(|e| e.to_string())?,
+        )
+        .map_err(|_| "备份会话数据损坏".to_string())?;
+        if session_document
+            .get("schemaVersion")
+            .and_then(|value| value.as_u64())
+            != Some(2)
+            || !session_document
+                .get("sessions")
+                .map(|value| value.is_array())
+                .unwrap_or(false)
+            || !session_document
+                .get("currentSessionId")
+                .map(|value| value.is_string())
+                .unwrap_or(false)
+        {
+            return Err("备份会话格式不受支持".to_string());
+        }
+    }
+
+    Ok(())
+}
+
+fn save_phase(directory: &Path, phase: &str) -> Result<(), String> {
+    atomic_file::replace(&directory.join("phase"), phase.as_bytes())
+        .map_err(|error| format!("备份进度无法保存: {error:?}"))
+}
+
+fn copy_session(from: &Path, to: &Path) -> Result<(), String> {
+    match fs::File::open(from) {
+        Ok(source) => {
+            atomic_file::replace(to, source).map_err(|error| format!("恢复会话失败: {error:?}"))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => match fs::remove_file(to) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.to_string()),
+        },
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn promote_files(paths: &AppPaths, pending: &Path) -> Result<(), String> {
+    let characters = paths.characters_dir();
+    let original = pending.join("original/characters");
+    // 同卷改名作为目录切换的第一步。目标被占用时，原目录内容仍完整。
+    fs::rename(characters, &original).map_err(|error| format!("无法暂存现有角色目录: {error}"))?;
+    let incoming = pending.join("incoming");
+    if incoming.join("characters").is_dir() {
+        fs::rename(incoming.join("characters"), characters).map_err(|error| error.to_string())?;
+    } else {
+        fs::create_dir_all(characters).map_err(|error| error.to_string())?;
+    }
+    copy_session(
+        &incoming.join("sessions-v2.json"),
+        &paths.sessions_v2_file(),
+    )
+}
+
+fn restore_files(paths: &AppPaths, pending: &Path) -> Result<(), String> {
+    let characters = paths.characters_dir();
+    let original = pending.join("original/characters");
+    if original.try_exists().map_err(|error| error.to_string())? {
+        if characters.try_exists().map_err(|error| error.to_string())? {
+            let discarded = pending.join(format!("discarded-{}", uuid::Uuid::new_v4()));
+            fs::rename(characters, discarded).map_err(|error| error.to_string())?;
+        }
+        fs::rename(original, characters).map_err(|error| error.to_string())?;
+    }
+    let previous = pending.join("original/sessions-v2.json");
+    let current = paths.sessions_v2_file();
+    // Windows 上替换失败时原文件可能仍被占用。内容一致就无需再次替换。
+    if !same_session(&previous, &current).map_err(|error| error.to_string())? {
+        copy_session(&previous, &current)?;
+    }
+    Ok(())
+}
+
+fn same_session(previous: &Path, current: &Path) -> io::Result<bool> {
+    fn open_optional(path: &Path) -> io::Result<Option<BufReader<fs::File>>> {
+        match fs::File::open(path) {
+            Ok(file) => Ok(Some(BufReader::new(file))),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    match (open_optional(previous)?, open_optional(current)?) {
+        (None, None) => Ok(true),
+        (Some(mut previous), Some(mut current)) => loop {
+            let left = previous.fill_buf()?;
+            let right = current.fill_buf()?;
+            let len = left.len().min(right.len());
+            if len == 0 {
+                return Ok(left.is_empty() && right.is_empty());
             }
-        }
+            if left[..len] != right[..len] {
+                return Ok(false);
+            }
+            previous.consume(len);
+            current.consume(len);
+        },
+        _ => Ok(false),
+    }
+}
 
-        let recovery = paths
-            .backups_dir()
-            .join(format!("recovery-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&recovery).map_err(|e| e.to_string())?;
-        let chars = paths.characters_dir();
-        copy_tree(chars, &recovery.join("characters"))?;
-        if paths.sessions_v2_file().is_file() {
-            fs::copy(paths.sessions_v2_file(), recovery.join("sessions-v2.json"))
-                .map_err(|e| e.to_string())?;
-        }
+fn record_previous_preferences(pending: &Path, settings: &str) -> Result<(), String> {
+    let path = pending.join("previous-settings.json");
+    if path.try_exists().map_err(|error| error.to_string())? {
+        return Err("已记录原有偏好，请重新启动以恢复数据。".into());
+    }
+    parse_settings(settings)?;
+    atomic_file::replace(&path, settings.as_bytes())
+        .map_err(|error| format!("原有偏好无法保存: {error:?}"))
+}
 
-        if chars.exists() {
-            remove_directory_in(chars, paths.characters_dir())
-                .map_err(|e| format!("清理现有角色失败: {e}"))?;
+fn restore_import(paths: &AppPaths, pending: &Path) -> Result<BackupAction, String> {
+    let previous = pending.join("previous-settings.json");
+    let settings = if previous.try_exists().map_err(|error| error.to_string())? {
+        Some(read_settings(&previous)?)
+    } else {
+        None
+    };
+    let imported = read_settings(&pending.join("incoming/settings.json"))?;
+    save_phase(pending, "restoring")?;
+    restore_files(paths, pending)?;
+    Ok(BackupAction::Restore { settings, imported })
+}
+
+fn begin_backup_startup(paths: &AppPaths) -> Result<BackupAction, String> {
+    let pending = pending_import(paths);
+    if !pending.try_exists().map_err(|error| error.to_string())? {
+        return Ok(BackupAction::Ready);
+    }
+    match fs::read_to_string(pending.join("phase")) {
+        Ok(phase) if phase == "applying" || phase == "restoring" => {
+            return restore_import(paths, &pending);
         }
-        let staged_chars = stage.join("characters");
-        if staged_chars.exists() {
-            copy_tree(&staged_chars, chars)?;
-        } else {
-            fs::create_dir_all(chars).map_err(|e| e.to_string())?;
-        }
-        if staged_sessions.exists() {
-            fs::copy(&staged_sessions, paths.sessions_v2_file()).map_err(|e| e.to_string())?;
-        } else if paths.sessions_v2_file().exists() {
-            fs::remove_file(paths.sessions_v2_file()).map_err(|e| e.to_string())?;
-        }
-        Ok(settings)
-    })();
-    let _ = remove_directory_in(&stage, paths.backups_dir());
-    result
+        Ok(_) => return Err("备份导入记录损坏".into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
+    }
+
+    let original = pending.join("original");
+    let incoming = pending.join("incoming");
+    let settings = read_settings(&incoming.join("settings.json"))?;
+    if original.exists() {
+        remove_directory_in(&original, &pending).map_err(|error| error.to_string())?;
+    }
+    fs::create_dir(&original).map_err(|error| error.to_string())?;
+    copy_session(
+        &paths.sessions_v2_file(),
+        &original.join("sessions-v2.json"),
+    )?;
+
+    save_phase(&pending, "applying")?;
+    match promote_files(paths, &pending) {
+        Ok(()) => Ok(BackupAction::Apply { settings }),
+        Err(_) => restore_import(paths, &pending),
+    }
+}
+
+fn finish_import(paths: &AppPaths) -> Result<(), String> {
+    let retired = paths
+        .sessions_dir()
+        .join(format!("backup-finished-{}", uuid::Uuid::new_v4()));
+    fs::rename(pending_import(paths), &retired).map_err(|error| error.to_string())?;
+    let _ = remove_directory_in(&retired, paths.sessions_dir());
+    Ok(())
 }
 
 #[tauri::command]
-pub(crate) fn reset_all_local_data(paths: tauri::State<'_, Arc<AppPaths>>) -> Result<(), String> {
+pub(crate) fn backup_startup(
+    window: tauri::WebviewWindow,
+    boot: tauri::State<'_, BackupBoot>,
+) -> Result<BackupAction, String> {
+    let action = boot.action.lock().map_err(|_| "无法读取备份进度")?;
+    if window.label() != "main"
+        && matches!(
+            &*action,
+            BackupAction::Apply { .. } | BackupAction::Restore { .. }
+        )
+    {
+        return Ok(BackupAction::Wait);
+    }
+    Ok(action.clone())
+}
+
+#[tauri::command]
+pub(crate) fn record_backup_preferences(
+    window: tauri::WebviewWindow,
+    paths: tauri::State<'_, Arc<AppPaths>>,
+    boot: tauri::State<'_, BackupBoot>,
+    previous_settings_json: String,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("只有主窗口可以导入备份偏好".into());
+    }
+    let action = boot.action.lock().map_err(|_| "无法读取备份进度")?;
+    if !matches!(*action, BackupAction::Apply { .. }) {
+        return Err("没有待提交的备份偏好".into());
+    }
+    record_previous_preferences(&pending_import(&paths), &previous_settings_json)
+}
+
+#[tauri::command]
+pub(crate) fn finish_backup_startup(
+    window: tauri::WebviewWindow,
+    paths: tauri::State<'_, Arc<AppPaths>>,
+    boot: tauri::State<'_, BackupBoot>,
+    preferences_applied: bool,
+) -> Result<BackupAction, String> {
+    if window.label() != "main" {
+        return Err("只有主窗口可以完成备份导入".into());
+    }
+    let mut action = boot.action.lock().map_err(|_| "无法读取备份进度")?;
+    let result = match (&*action, preferences_applied) {
+        (BackupAction::Apply { .. } | BackupAction::Restore { .. }, true) => {
+            finish_import(&paths).map(|()| BackupAction::Ready)
+        }
+        (BackupAction::Apply { .. }, false) => restore_import(&paths, &pending_import(&paths)),
+        (BackupAction::Restore { .. }, false) => {
+            Err("无法恢复原有偏好，请修复存储后重启重试。".into())
+        }
+        (BackupAction::Ready, true) => Ok(BackupAction::Ready),
+        _ => return Err("没有待完成的备份导入".into()),
+    };
+    *action = result.unwrap_or_else(|error| BackupAction::Blocked { error });
+    Ok(action.clone())
+}
+
+#[cfg(test)]
+fn import(paths: &AppPaths, src_path: &str) -> Result<String, String> {
+    prepare_import(paths, src_path)?;
+    let settings_file = pending_import(paths).join("incoming/settings.json");
+    if !matches!(begin_backup_startup(paths)?, BackupAction::Apply { .. }) {
+        return Err("备份导入失败，已恢复原有文件".into());
+    }
+    let result = fs::read_to_string(settings_file).map_err(|error| error.to_string())?;
+    finish_import(paths)?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub(crate) fn reset_all_local_data(
+    paths: tauri::State<'_, Arc<AppPaths>>,
+    boot: tauri::State<'_, BackupBoot>,
+) -> Result<(), String> {
+    let action = boot.action.lock().map_err(|_| "无法读取备份进度")?;
+    if !matches!(*action, BackupAction::Ready) {
+        return Err("请先完成正在恢复的备份".into());
+    }
     reset(&paths, cfg!(debug_assertions))
 }
 
@@ -305,6 +558,19 @@ pub(crate) fn reset(paths: &AppPaths, development_mode: bool) -> Result<(), Stri
     let chars = paths.characters_dir();
     let logs = paths.logs_dir();
     let backups = paths.backups_dir();
+    for item in fs::read_dir(paths.sessions_dir()).map_err(|error| error.to_string())? {
+        let item = item.map_err(|error| error.to_string())?;
+        let name = item.file_name();
+        let name = name.to_string_lossy();
+        let retired_or_staged = ["backup-stage-", "backup-finished-"]
+            .iter()
+            .filter_map(|prefix| name.strip_prefix(prefix))
+            .any(|id| uuid::Uuid::parse_str(id).is_ok());
+        if name == "pending-backup-import" || retired_or_staged {
+            remove_directory_in(&item.path(), paths.sessions_dir())
+                .map_err(|error| error.to_string())?;
+        }
+    }
     if chars.exists() {
         remove_directory_in(chars, paths.characters_dir())
             .map_err(|e| format!("删除角色失败: {e}"))?;
@@ -524,10 +790,15 @@ mod tests {
             ],
         );
 
+        prepare_import(target.paths(), backup.to_str().unwrap()).unwrap();
         assert_eq!(
-            import(target.paths(), backup.to_str().unwrap()).unwrap(),
-            SETTINGS
+            directory_contents(target.paths().characters_dir()),
+            old_characters
         );
+        assert!(matches!(
+            begin_backup_startup(target.paths()).unwrap(),
+            BackupAction::Apply { .. }
+        ));
 
         assert_eq!(
             fs::read_to_string(target.paths().characters_dir().join("new/character.json")).unwrap(),
@@ -535,25 +806,31 @@ mod tests {
         );
         assert!(!target.paths().characters_dir().join("old").exists());
         assert!(!target.paths().sessions_v2_file().exists());
-        let recoveries: Vec<_> = fs::read_dir(target.paths().backups_dir())
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| {
-                path.file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .starts_with("recovery-")
-            })
-            .collect();
-        assert_eq!(recoveries.len(), 1);
+        // 偏好前像只在主窗口准备写入时记录。模拟中断后恢复三个数据域。
+        let pending = pending_import(target.paths());
+        assert!(!pending.join("previous-settings.json").exists());
+        record_previous_preferences(&pending, r#"{"theme":"latest"}"#).unwrap();
+        assert!(record_previous_preferences(&pending, r#"{"theme":"too-late"}"#).is_err());
+        for _ in 0..2 {
+            let recovery = begin_backup_startup(target.paths()).unwrap();
+            assert!(
+                matches!(recovery, BackupAction::Restore { settings: Some(values), .. }
+                if values.get("theme").is_some_and(|value| value == "latest"))
+            );
+        }
         assert_eq!(
-            directory_contents(&recoveries[0].join("characters")),
+            directory_contents(target.paths().characters_dir()),
             old_characters
         );
         assert_eq!(
-            fs::read_to_string(recoveries[0].join("sessions-v2.json")).unwrap(),
+            fs::read_to_string(target.paths().sessions_v2_file()).unwrap(),
             SESSIONS
         );
+        finish_import(target.paths()).unwrap();
+        assert!(matches!(
+            begin_backup_startup(target.paths()).unwrap(),
+            BackupAction::Ready
+        ));
         assert_eq!(
             fs::read_to_string(target.paths().workspace_grants_file()).unwrap(),
             "独立授权"
@@ -563,6 +840,62 @@ mod tests {
             "原日志"
         );
         assert_eq!(directory_contents(other.root()), other_before);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn import_rolls_back_when_the_unchanged_session_cannot_be_replaced() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let target = TempAppPaths::new();
+        let sessions = target.paths().sessions_v2_file();
+        write_file(&sessions, SESSIONS);
+        let locked = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0x1 | 0x2)
+            .open(&sessions)
+            .unwrap();
+        let output = TempDir::new();
+        let backup = output.path().join("locked.zip");
+        write_archive(
+            &backup,
+            &[
+                ("manifest.json", MANIFEST),
+                ("settings.json", SETTINGS),
+                (
+                    "sessions-v2.json",
+                    r#"{"schemaVersion":2,"currentSessionId":"","sessions":[]}"#,
+                ),
+            ],
+        );
+        prepare_import(target.paths(), backup.to_str().unwrap()).unwrap();
+
+        assert!(matches!(
+            begin_backup_startup(target.paths()).unwrap(),
+            BackupAction::Restore { settings: None, .. }
+        ));
+        assert_eq!(fs::read_to_string(&sessions).unwrap(), SESSIONS);
+        finish_import(target.paths()).unwrap();
+        drop(locked);
+    }
+
+    #[test]
+    fn clearing_local_data_discards_a_staged_backup() {
+        let target = TempAppPaths::new();
+        let output = TempDir::new();
+        let backup = output.path().join("queued.zip");
+        write_archive(
+            &backup,
+            &[("manifest.json", MANIFEST), ("settings.json", SETTINGS)],
+        );
+        prepare_import(target.paths(), backup.to_str().unwrap()).unwrap();
+        assert!(pending_import(target.paths()).is_dir());
+
+        reset(target.paths(), false).unwrap();
+        assert!(matches!(
+            begin_backup_startup(target.paths()).unwrap(),
+            BackupAction::Ready
+        ));
     }
 
     #[test]
@@ -676,11 +1009,11 @@ mod tests {
             "原角色",
         );
         let before = directory_contents(target.paths().characters_dir());
-        fs::remove_dir(target.paths().backups_dir()).unwrap();
-        fs::write(target.paths().backups_dir(), "阻断暂存目录").unwrap();
+        fs::write(pending_import(target.paths()), "阻断暂存目录").unwrap();
 
         assert!(import(target.paths(), backup.to_str().unwrap()).is_err());
         assert_eq!(directory_contents(target.paths().characters_dir()), before);
+        fs::remove_file(pending_import(target.paths())).unwrap();
         assert!(import(
             target.paths(),
             output.path().join("missing.zip").to_str().unwrap()

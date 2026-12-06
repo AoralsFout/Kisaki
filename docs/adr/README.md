@@ -15,6 +15,7 @@
 | [0007](0007-atomic-native-document-replacement.md) | 原生文档写入共用同目录原子替换 | 已接受 | 2026-12-06 |
 | [0008](0008-main-window-owns-session-writes.md) | 主窗口负责日常会话写入 | 已接受 | 2026-12-06 |
 | [0009](0009-versioned-keychain-references.md) | 配置提交切换版本化密钥引用 | 已接受 | 2026-12-06 |
+| [0010](0010-backup-import-at-startup.md) | 启动时提交整库备份 | 已接受 | 2026-12-06 |
 
 ## 编号约定
 

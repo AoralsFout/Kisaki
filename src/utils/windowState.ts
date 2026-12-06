@@ -12,12 +12,12 @@
  */
 import { getCurrentWindow, availableMonitors } from '@tauri-apps/api/window'
 import { PhysicalPosition, PhysicalSize } from '@tauri-apps/api/dpi'
+import { WINDOW_STATE_STORAGE_KEYS } from '../constants'
 import { createLogger } from './logger'
 
 const log = createLogger('WindowState')
 
-/** localStorage key 前缀 */
-const KEY_PREFIX = 'deskpet-window-state-'
+type WindowStateKey = keyof typeof WINDOW_STATE_STORAGE_KEYS
 
 /** 移动 / 缩放后的防抖落盘间隔（毫秒） */
 const SAVE_DEBOUNCE_MS = 300
@@ -36,9 +36,9 @@ export interface InitWindowStateOptions {
 }
 
 /** 读取保存的状态；无或非法返回 null */
-function readState(key: string): PersistedWindowState | null {
+function readState(key: WindowStateKey): PersistedWindowState | null {
   try {
-    const raw = localStorage.getItem(KEY_PREFIX + key)
+    const raw = localStorage.getItem(WINDOW_STATE_STORAGE_KEYS[key])
     if (!raw) return null
     const s = JSON.parse(raw) as Partial<PersistedWindowState>
     if (
@@ -56,9 +56,9 @@ function readState(key: string): PersistedWindowState | null {
 }
 
 /** 写入状态（失败静默，不因存储配额问题打断窗口逻辑） */
-function writeState(key: string, state: PersistedWindowState): void {
+function writeState(key: WindowStateKey, state: PersistedWindowState): void {
   try {
-    localStorage.setItem(KEY_PREFIX + key, JSON.stringify(state))
+    localStorage.setItem(WINDOW_STATE_STORAGE_KEYS[key], JSON.stringify(state))
   } catch { /* 忽略 */ }
 }
 
@@ -97,7 +97,7 @@ async function clampToVisible(state: PersistedWindowState): Promise<PersistedWin
  * @param key 唯一标识该窗口，如 'main' | 'settings' | 'logs'
  */
 export async function initWindowState(
-  key: string,
+  key: WindowStateKey,
   options: InitWindowStateOptions = {},
 ): Promise<void> {
   const win = getCurrentWindow()

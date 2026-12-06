@@ -3,19 +3,16 @@ import { createPinia } from "pinia";
 import "@fortawesome/fontawesome-free/css/all.min.css";
 import "./styles/tokens.css";
 import "./styles/ui.css";
-import { createLogger, installGlobalErrorHandlers } from "./utils/logger";
-import i18n from "./i18n";
 import { QUERY_DEV, QUERY_LOGS, QUERY_SETTINGS } from "./constants";
-import { composeApplication } from "./compositionRoot";
+import { settleBackupStartup } from './infrastructure/settings/backupStartup'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { relaunch } from '@tauri-apps/plugin-process'
 
 // 正式模式禁用 WebView 默认右键菜单（透明无边框桌宠不应弹出浏览器菜单）。
 // 开发模式保留默认菜单，让每个窗口都能从右键菜单检查当前页面。
 if (import.meta.env.PROD) {
   document.addEventListener('contextmenu', (e) => e.preventDefault())
 }
-
-const log = createLogger('Main')
-installGlobalErrorHandlers(log)
 
 /** 每个 Tauri WebView 只加载自己的根组件，避免辅助窗口执行主窗口的模块副作用。 */
 async function loadRootComponent(): Promise<Component> {
@@ -37,7 +34,49 @@ async function loadRootComponent(): Promise<Component> {
   return (await import('./App.vue')).default
 }
 
+function showBackupNotice(notice: string, actionLabel: string, canContinue: boolean): void {
+  const root = document.getElementById('app')
+  if (!root) return
+  const message = document.createElement('p')
+  message.setAttribute('role', 'alert')
+  message.textContent = notice
+  const action = document.createElement('button')
+  action.type = 'button'
+  action.className = 'btn'
+  action.textContent = actionLabel
+  action.addEventListener('click', () => {
+    if (canContinue) window.location.reload()
+    else void relaunch().catch(error => {
+      message.textContent = String(error)
+    })
+  })
+  const content = document.createElement('section')
+  content.className = 'content-section'
+  content.append(message, action)
+  root.replaceChildren(content)
+  void getCurrentWindow().show().catch(() => {})
+}
+
 async function bootstrap() {
+  try {
+    if (await settleBackupStartup() === 'restored') {
+      const { default: i18n } = await import('./i18n')
+      showBackupNotice(i18n.global.t('settings.privacy.actions.importRolledBack'), i18n.global.t('common.confirm'), true)
+      return
+    }
+  } catch (error) {
+    const { default: i18n } = await import('./i18n')
+    showBackupNotice(i18n.global.t('settings.privacy.actions.failed', { msg: String(error) }), i18n.global.t('common.retry'), false)
+    return
+  }
+
+  const [{ default: i18n }, { createLogger, installGlobalErrorHandlers }, { composeApplication }] = await Promise.all([
+    import('./i18n'),
+    import('./utils/logger'),
+    import('./compositionRoot'),
+  ])
+  const log = createLogger('Main')
+  installGlobalErrorHandlers(log)
   // 先安装跨模块服务与监听器，再挂载界面，避免首帧依赖尚未就绪。
   const pinia = createPinia()
   await composeApplication(pinia)
@@ -52,6 +91,7 @@ async function bootstrap() {
   log.info("main.module.info", "窗口应用已启动")
 }
 
-void bootstrap().catch(error => {
-  void log.fatal("main.bootstrap.error", "窗口应用启动失败", error)
+void bootstrap().catch(async error => {
+  const { createLogger } = await import('./utils/logger')
+  void createLogger('Main').fatal("main.bootstrap.error", "窗口应用启动失败", error)
 })

@@ -148,6 +148,9 @@ pub fn run() {
             sessions::sessions_v2_clear,
             data::export_data_backup,
             data::import_data_backup,
+            data::backup_startup,
+            data::record_backup_preferences,
+            data::finish_backup_startup,
             data::reset_all_local_data,
         ])
         .run(tauri::generate_context!())

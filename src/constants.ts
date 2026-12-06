@@ -135,11 +135,12 @@ export const STORAGE_ONBOARDING_DONE = 'deskpet-onboarding-done'
 /** 首次运行引导被「稍后再说」搁置：不等于完成，配置待办仍可从主窗口恢复 */
 export const STORAGE_ONBOARDING_DISMISSED = 'deskpet-onboarding-dismissed'
 
-/** 会话列表存储键 */
-export const STORAGE_SESSIONS = 'deskpet-sessions'
-
-/** 当前会话 ID 存储键 */
-export const STORAGE_CURRENT_SESSION = 'deskpet-current-session'
+/** 物理像素窗口位置和大小。 */
+export const WINDOW_STATE_STORAGE_KEYS = {
+  main: 'deskpet-window-state-main',
+  settings: 'deskpet-window-state-settings',
+  logs: 'deskpet-window-state-logs',
+} as const
 
 /** 角色画布顶部位置（占窗口高度的比例，0–0.8） */
 export const STORAGE_CHARACTER_CANVAS_TOP = 'deskpet-character-canvas-top-ratio'

@@ -9,6 +9,7 @@ use tauri::Manager;
 
 use crate::app_paths::{AppPaths, AppPathsError};
 use crate::command::ExecutionRegistry;
+use crate::data::BackupBoot;
 use crate::tts;
 use crate::websearch::SearchRequests;
 use crate::workspace_grants::WorkspaceGrants;
@@ -71,6 +72,9 @@ pub(crate) fn setup(app: &mut tauri::App) -> Result<Arc<AppPaths>, Box<dyn Error
     }
     if !app.manage(tts::TtsConnectionPool::new()) {
         return Err("TTS 连接池已装配，拒绝重复托管".into());
+    }
+    if !app.manage(BackupBoot::new(&paths)) {
+        return Err("备份状态已装配，拒绝重复托管".into());
     }
     if !app.manage(SearchRequests::default()) {
         return Err("搜索注册表已装配，拒绝重复托管".into());

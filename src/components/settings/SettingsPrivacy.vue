@@ -10,48 +10,15 @@ import { useI18n } from 'vue-i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { relaunch } from '@tauri-apps/plugin-process'
-import {
-  STORAGE_AI_CONFIG,
-  STORAGE_COSYVOICE_CONFIG,
-  STORAGE_CURRENT_SESSION,
-  STORAGE_SEARCH_CONFIG,
-  STORAGE_SESSIONS,
-} from '../../constants'
-import { clearCredentialEntries, isCredentialTrackingKey } from '../../utils/secretStore'
+import { clearCredentialEntries } from '../../utils/secretStore'
+import { captureBackupPreferences } from '../../infrastructure/settings/backupPreferences'
 import { disableFilePersistence } from '../../utils/logger'
 
 const { t } = useI18n()
+const dataChangesAvailable = import.meta.env.PROD
 const busy = ref(false)
 const status = ref('')
 const error = ref('')
-
-const EXCLUDED_BACKUP_KEYS = new Set([
-  'kisaki-master-key', // 已停用的本地密钥材料也属于敏感数据。
-  STORAGE_AI_CONFIG,
-  STORAGE_COSYVOICE_CONFIG,
-  STORAGE_SEARCH_CONFIG,
-  STORAGE_SESSIONS,
-  STORAGE_CURRENT_SESSION,
-])
-
-function safeSettingsSnapshot(): string {
-  const values: Record<string, string> = {}
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i)
-    if (!key || EXCLUDED_BACKUP_KEYS.has(key) || isCredentialTrackingKey(key)) continue
-    const value = localStorage.getItem(key)
-    if (value !== null) values[key] = value
-  }
-  return JSON.stringify(values)
-}
-
-function applySafeSettings(raw: string) {
-  const values = JSON.parse(raw) as Record<string, unknown>
-  for (const [key, value] of Object.entries(values)) {
-    if (EXCLUDED_BACKUP_KEYS.has(key) || isCredentialTrackingKey(key) || typeof value !== 'string') continue
-    localStorage.setItem(key, value)
-  }
-}
 
 async function exportBackup() {
   const dest = await save({
@@ -63,7 +30,7 @@ async function exportBackup() {
   error.value = ''
   status.value = ''
   try {
-    await invoke('export_data_backup', { destPath: dest, settingsJson: safeSettingsSnapshot() })
+    await invoke('export_data_backup', { destPath: dest, settingsJson: JSON.stringify(captureBackupPreferences()) })
     status.value = t('settings.privacy.actions.exportDone')
   } catch (e) {
     error.value = t('settings.privacy.actions.failed', { msg: String(e) })
@@ -83,9 +50,13 @@ async function importBackup() {
   error.value = ''
   status.value = ''
   try {
-    const settingsJson = await invoke<string>('import_data_backup', { srcPath: selected })
-    applySafeSettings(settingsJson)
-    await relaunch()
+    await invoke('import_data_backup', { srcPath: selected })
+    try {
+      await relaunch()
+    } catch {
+      status.value = t('settings.privacy.actions.importQueued')
+      busy.value = false
+    }
   } catch (e) {
     error.value = t('settings.privacy.actions.failed', { msg: String(e) })
     busy.value = false
@@ -98,8 +69,8 @@ async function clearAllData() {
   error.value = ''
   status.value = ''
   try {
-    disableFilePersistence()
     await clearCredentialEntries()
+    disableFilePersistence()
     await invoke('reset_all_local_data')
     localStorage.clear()
     await relaunch()
@@ -137,10 +108,10 @@ const SECTIONS = [
       <button class="privacy-btn" :disabled="busy" @click="exportBackup">
         <i class="fas fa-box-archive"></i> {{ t('settings.privacy.actions.export') }}
       </button>
-      <button class="privacy-btn" :disabled="busy" @click="importBackup">
+      <button class="privacy-btn" :disabled="busy || !dataChangesAvailable" @click="importBackup">
         <i class="fas fa-rotate-left"></i> {{ t('settings.privacy.actions.import') }}
       </button>
-      <button class="privacy-btn danger" :disabled="busy" @click="clearAllData">
+      <button class="privacy-btn danger" :disabled="busy || !dataChangesAvailable" @click="clearAllData">
         <i class="fas fa-trash-can"></i> {{ t('settings.privacy.actions.clear') }}
       </button>
     </div>
