@@ -496,15 +496,6 @@ async function handleSelectCharacter(charId: string) {
       </template>
 
       <template #after>
-
-      <!-- 状态行：配置待办；无内容时不渲染，出现时不推动工具栏位置 -->
-      <div v-if="showConfigTodo" class="status-row" data-pet-solid>
-        <button class="stop-btn config-todo" @click="showOnboarding = true" :aria-label="t('app.aria.configTodo')">
-          <i class="fas fa-clipboard-check"></i>
-          <span>{{ t('app.configTodo') }}</span>
-        </button>
-      </div>
-
       <div class="bars">
         <!-- 工作区条（AI 文件读写目录，按会话独立） -->
         <WorkspaceChip v-if="!noCharacter" />
@@ -573,6 +564,11 @@ async function handleSelectCharacter(charId: string) {
           <CharacterOpacityControl v-model:opacity="characterOpacity" />
         </div>
 
+        <button v-if="showConfigTodo" class="stop-btn config-todo" data-pet-solid
+          @click="showOnboarding = true" :aria-label="t('app.aria.configTodo')">
+          <i class="fas fa-clipboard-check"></i>
+          <span>{{ t('app.configTodo') }}</span>
+        </button>
 
         <!-- 停止生成：与工具栏同一行，出现/消失不改变工具栏位置 -->
         <button v-if="chat.isProcessing" class="stop-btn" data-pet-solid @click="chat.cancelResponse()"
@@ -844,14 +840,6 @@ async function handleSelectCharacter(charId: string) {
 .menu-fade-leave-to {
   opacity: 0;
   transform: translateY(6px);
-}
-
-/* ---- 停止生成 / 配置待办（共用固定高度状态行） ---- */
-.status-row {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 8px;
 }
 
 .stop-btn {
