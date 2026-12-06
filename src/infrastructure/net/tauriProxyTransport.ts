@@ -27,10 +27,12 @@ export const tauriProxyTransport: HttpTransport = {
       text = await invoke<string>('web_search_fetch', {
         requestId,
         started,
-        url: String(request.url),
-        method: request.method ?? 'GET',
-        headers: request.headers ?? {},
-        body: request.body === undefined ? null : JSON.stringify(request.body),
+        request: {
+          url: String(request.url),
+          method: request.method ?? 'GET',
+          headers: request.headers ?? {},
+          body: request.body === undefined ? null : JSON.stringify(request.body),
+        },
       })
     } catch (cause) {
       // invoke 失败时 reject 的是 Rust 端 Err(String)，是字符串而非 Error 对象。

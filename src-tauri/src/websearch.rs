@@ -94,6 +94,14 @@ fn err_chain(e: &dyn std::error::Error) -> String {
     s
 }
 
+#[derive(serde::Deserialize)]
+pub(crate) struct SearchRequest {
+    url: String,
+    method: Option<String>,
+    headers: Option<HashMap<String, String>>,
+    body: Option<String>,
+}
+
 /// 转发一次搜索 HTTP 请求，返回响应体文本（JSON 字符串）。
 ///
 /// - `method`：GET / POST（大小写不敏感，默认 GET）
@@ -105,10 +113,7 @@ pub(crate) async fn web_search_fetch(
     requests: tauri::State<'_, SearchRequests>,
     request_id: String,
     started: Channel<()>,
-    url: String,
-    method: Option<String>,
-    headers: Option<HashMap<String, String>>,
-    body: Option<String>,
+    request: SearchRequest,
 ) -> Result<String, String> {
     let key = search_request_key(window.label(), &request_id)?;
     let cancelled = requests.start(&key)?;
@@ -116,7 +121,7 @@ pub(crate) async fn web_search_fetch(
         requests.remove(&key);
         return Err("无法通知窗口搜索已启动".into());
     }
-    let pending = Box::pin(fetch_search(url, method, headers, body));
+    let pending = Box::pin(fetch_search(request));
     let result = match select(pending, cancelled).await {
         Either::Left((result, _)) => result,
         Either::Right(_) => Err("搜索已取消".into()),
@@ -125,12 +130,13 @@ pub(crate) async fn web_search_fetch(
     result
 }
 
-async fn fetch_search(
-    url: String,
-    method: Option<String>,
-    headers: Option<HashMap<String, String>>,
-    body: Option<String>,
-) -> Result<String, String> {
+async fn fetch_search(request: SearchRequest) -> Result<String, String> {
+    let SearchRequest {
+        url,
+        method,
+        headers,
+        body,
+    } = request;
     // SSRF 缓解：只允许 http/https，阻断 file:// 等本地协议
     let parsed = reqwest::Url::parse(&url).map_err(|_| "无效的 URL".to_string())?;
     if parsed.scheme() != "http" && parsed.scheme() != "https" {

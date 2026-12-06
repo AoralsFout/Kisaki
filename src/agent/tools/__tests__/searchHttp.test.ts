@@ -35,7 +35,7 @@ describe('搜索请求的环境分流', () => {
     await expect(searchHttpJson({ url })).resolves.toEqual({ channel: 'native' })
     expect(invoke).toHaveBeenCalledWith('web_search_fetch', {
       requestId: expect.any(String), started: expect.any(Object),
-      url, method: 'GET', headers: { Accept: 'application/json' }, body: null,
+      request: { url, method: 'GET', headers: { Accept: 'application/json' }, body: null },
     })
     expect(fetch).not.toHaveBeenCalled()
   })
