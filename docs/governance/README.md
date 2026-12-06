@@ -7,8 +7,8 @@
 ```mermaid
 flowchart LR
   Native["Rust main / lib::run"] --> NativeRoot["Rust composition_root"]
-  Native --> Bridge["53 个 Tauri 命令、事件与 Channel"]
-  NativeRoot --> NativeState["AppPaths、WorkspaceGrants、ExecutionRegistry、TTS 连接池"]
+  Native --> Bridge["57 个 Tauri 命令、事件与 Channel"]
+  NativeRoot --> NativeState["AppPaths、WorkspaceGrants、ExecutionRegistry、SearchRequests、BackupBoot、TTS 连接池"]
   Bootstrap["Vue main.ts"] --> Root["前端 compositionRoot.ts"]
   Bootstrap --> Main["主窗口 App / startup"]
   Bootstrap --> Other["设置、日志与开发窗口"]
@@ -25,11 +25,11 @@ flowchart LR
   Tool["voice-upload-server"] --> Uploads["独立 Node 服务和本地上传目录"]
 ```
 
-从当前 `src` 的 199 个生产 TypeScript / Vue 模块提取静态导入、再导出、类型引用和可静态解析的动态导入。下表按第一层目录汇总边，组内引用省略。目录级双向边说明职责有交叉，文件级依赖图负责检测实际循环。
+从当前 `src` 的 生产 TypeScript / Vue 模块提取静态导入、再导出、类型引用和可静态解析的动态导入。下表按第一层目录汇总边，组内引用省略。目录级双向边说明职责有交叉，文件级依赖图负责检测实际循环。
 
 | 入口或目录 | 直接依赖的本地模块组 |
 | --- | --- |
-| `main.ts` | `App.vue`、`components`、组合根、`constants`、`i18n`、`utils` |
+| `main.ts` | `App.vue`、`components`、组合根、`constants`、`i18n`、`infrastructure`、`utils` |
 | `compositionRoot.ts` | `agent`、`application`、`infrastructure`、`stores`、`tts`、`utils` |
 | `App.vue` | `ai`、`character`、`components`、`constants`、`passthrough`、`startup`、`stores`、`tts`、`utils` |
 | `startup.ts` | `ai`、`character`、`passthrough`、`stores`、`tts`、`utils` |
@@ -52,7 +52,7 @@ Rust 侧 `lib.rs` 注册命令、插件和窗口事件。下表列出生产模�
 
 | Rust 模块 | 主要本地依赖与职责 |
 | --- | --- |
-| `main`、`lib`、`composition_root` | 程序入口与注入。组合根构造应用路径、授权表、执行注册表和语音连接池 |
+| `main`、`lib`、`composition_root` | 程序入口与注入。组合根构造应用路径、授权表、执行注册表、语音连接池、搜索注册表和备份恢复状态 |
 | `app_paths`、`path`、`atomic_file` | 路径定位、受限路径解析和文档文件替换的底层能力 |
 | `workspace_grants` | 依赖 `app_paths`，读取并持久化目录授权 |
 | `command`、`fileio`、`backup` | 路径和授权依赖。文件工具还读取执行注册表。检查点备份由 `backup` 管理 |
@@ -66,16 +66,17 @@ Rust 侧 `lib.rs` 注册命令、插件和窗口事件。下表列出生产模�
 | --- | --- | --- |
 | 对话回合与回合计 | `ConversationSession`、`ConversationRun`，由组合根装配 | `send`、`cancel`、投影和消息事实出口。ChatStore 保存界面状态，订阅事实与投影 |
 | 会话、检查点与模型历史 | `SessionAggregate`、`SessionCollection`、`SessionApplicationService` | 会话 v2 时间线持久化。模型历史由时间线投影。实时与恢复请求共享图片契约、多模态正文和工具文本裁剪规则。运行时预算与滚动摘要在 `ChatContext` 中处理，摘要写回事实 |
-| 会话仓储 | `SessionRepository`，组合根选择 `TauriSessionRepository` 或内存实现 | Tauri 原生读写与浏览器预览兜底。诊断读模型历史的投影 |
+| 会话仓储 | `SessionRepository`，组合根选择 `TauriSessionRepository` 或内存实现 | 主窗口写入 Tauri 会话文档，设置诊断直接读取保存快照。浏览器预览使用内存仓储 |
 | 角色运行时与显示数据 | `CharacterRuntime` 和 Character Store 的只读列表投影 | 主窗口和 Agent 经角色端口消费外观。立绘与 Live2D 是两种真实渲染能力 |
-| 角色编辑草稿 | `characterDraftSync`，经载入、修改、保存工作流操作 | 读取、创建与保存共享角色定义及版本。编辑器只接收 Live2D 动作、表情与动作组，原始模型和资源定位归渲染适配器。角色 JSON、提示词、图片和 Live2D 文件通过文件端口保存。保留既有 ZIP 入口形态与历史角色数据 |
+| 角色编辑草稿 | `characterDraftSync`，经载入、修改、保存工作流操作 | 读取、创建与保存共享角色定义及版本。编辑器只接收 Live2D 动作、表情与动作组，原始模型和资源定位归渲染适配器。角色 JSON、提示词、图片和 Live2D 文件通过文件端口保存。角色包使用顶层 ID 目录和同 ID 的 v2 定义 |
 | 模型工具协议 | `domain/tools/contracts.ts`、`domain/tools/ports.ts`、`assembleRoundToolList` | 注册表供清单按角色与授权筛选。用同一个有序清单发模型请求和做诊断 |
-| 工具批准与执行 | `ApprovalGateway`、`ToolExecutionCoordinator`、原生 `WorkspaceGrants` 和 `ExecutionRegistry` | UI 订阅待决批准，原生端校验授权和路径。文件回档使用检查点备份，原生执行输出通过事件 |
-| 请求、超时与流协议 | `RequestExecutor`、`RequestError`、`serverSentEvents` | AI、搜索、天气、CosyVoice 音色查询共享执行策略。浏览器 fetch 和 Rust 搜索转发支持各自传输约束 |
-| 密钥与配置 | `SecretBackedSettings`、`localSettingsStore`、`secretStoreGateway` | AI、CosyVoice 与搜索配置共享密钥存储与迁移流程。保留历史键名、系统密钥链和本地加密兜底 |
-| 语音合成与播放 | `TtsPlaybackOrchestrator`、`TtsEngine`、两个 provider 与多种 sink | CosyVoice、GPT-SoVITS 各自适配协议。角色管理页注入音色查询、试听、取消与文件选择端口，试听沿用共享播放通道。原生 Channel 隔离流请求。WebView sink 按音频格式与角色能力选取 |
+| 工具批准与执行 | `ApprovalGateway`、`ToolExecutionCoordinator`、原生 `WorkspaceGrants` 和 `ExecutionRegistry` | UI 订阅待决批准。命令和截屏开关撤回正在等待确认的批准，原生端校验授权和路径。文件回档使用检查点备份，原生执行输出通过事件 |
+| 请求、超时与流协议 | `RequestExecutor`、`RequestError`、`serverSentEvents` | AI、搜索、天气、CosyVoice 音色查询共享执行策略。浏览器 fetch 和 Rust 搜索转发支持各自传输约束。对话信号经请求 ID 取消原生搜索 |
+| 密钥与配置 | `SecretBackedSettings`、`localSettingsStore`、`secretStoreGateway` | AI、CosyVoice 与搜索配置通过版本化引用访问系统密钥链。配置提交成功时切换密钥引用 |
+| 语音合成与播放 | `TtsPlaybackOrchestrator`、`TtsEngine`、两个 provider 与多种 sink | CosyVoice、GPT-SoVITS 各自适配协议。角色管理页注入音色查询、试听、取消与文件选择端口，试听经共享通道使用草稿选择和保存的服务凭据。原生 Channel 隔离流请求。WebView sink 按音频格式与角色能力选取 |
+| 整库备份 | Rust 的备份事务与前端偏好白名单 | 设置暂存，重启后在主窗口提交角色、会话和偏好。事务中断时恢复原数据 |
 | 日志和诊断 | `shared/log-schema-v2.json`、前端 logger、原生 `log.rs` | 共享日志条目 v2 契约，生成 TypeScript 声明和跨端样本。WebView 和 Rust 各自接收运行时日志 |
-| 界面设计与偏好 | `styles/tokens.css`、`styles/ui.css`、`components/ui`、`i18n/locales` | Vue + Pinia + vue-i18n。视图保留窗口布局、焦点和局部表单状态。偏好持久化的偏离见任务池 |
+| 界面设计与偏好 | `styles/tokens.css`、`styles/ui.css`、`components/ui`、`i18n/locales` | Vue + Pinia + vue-i18n。视图保留窗口布局、焦点和局部表单状态。较旧的 WebView 使用系统滚动条 |
 | 构建、发布与资产 | `.github/workflows/build.yml`、`scripts`、`characters/release-allowlist.json` | npm + Vite + TypeScript，Cargo + Tauri。CI 在 Windows、macOS、Linux 验证。tag 发布生成安装包、更新清单、校验和与角色包 |
 | 音色克隆上传服务 | `voice-upload-server/server.js` 与其独立页面 | Node HTTP 服务，本地上传文件与 HTTP 下载，供需要可访问 URL 的语音克隆流程。桌面程序入口及发布 CI 无调用 |
 
@@ -92,6 +93,6 @@ Rust 侧 `lib.rs` 注册命令、插件和窗口事件。下表列出生产模�
 ## 保留的兼容约束
 
 - Tauri 的命令注册、参数、事件、请求级 Channel、各 WebView URL 参数与按用户选择的窗口行为。
-- v2 会话与日志、角色定义和独立角色包、用户备份、目录授权记录、已有偏好键和旧凭据读取。
+- v2 会话与日志、角色定义和独立角色包、用户备份、目录授权记录及支持的偏好键。
 - 桌面原生能力与预览兜底分别由各适配器承担。Linux X11 与 Wayland 的窗口和截屏能力差异见项目说明。 [README](../../README.md)
 - Windows 基线包含前端测试和构建、Rust 单元与架构测试。有真实窗口、密钥链、音频、截屏、上传实例或签名要求的验收需对应运行环境。 [原生验证记录](../testing/spec-24-validation.md)
