@@ -38,6 +38,9 @@ let loadSequence = 0
 let previewSequence = 0
 
 const providerEnabled = computed(() => props.provider !== 'none')
+const canPreview = computed(() => props.provider === 'cosyvoice'
+  ? Boolean(props.draft.voice.trim())
+  : props.provider === 'gptsovits' && Boolean(props.draft.gptsovitsRefAudio.trim() && props.draft.voiceLanguage))
 const selectedVoiceInfo = computed(() => availableVoices.value.find(v => v.voiceId === props.draft.voice))
 
 function change(field: CharacterVoiceDraftField, value: string) {
@@ -87,13 +90,13 @@ async function pickReferenceAudio() {
 }
 
 async function previewVoice() {
-  if (!props.draft.voice || props.provider === 'none') return
   if (voicePreviewing.value) {
     props.ports.cancelPreview('preview-cancelled', true)
     voicePreviewing.value = false
     return
   }
 
+  if (!canPreview.value || props.provider === 'none') return
   const sequence = ++previewSequence
   voicePreviewing.value = true
   previewError.value = ''
@@ -114,7 +117,7 @@ async function previewVoice() {
   try {
     const result = await props.ports.preview(request)
     if (sequence !== previewSequence) return
-    if (result?.status === 'failed') previewError.value = result.reason || '试听失败'
+    if (result?.status === 'failed' || result?.status === 'skipped') previewError.value = result.reason || '试听失败'
   } catch (error) {
     if (sequence !== previewSequence) return
     previewError.value = error instanceof Error ? error.message : String(error)
@@ -215,8 +218,8 @@ onBeforeUnmount(cancelPreview)
       </div>
     </div>
 
-    <div v-if="provider === 'cosyvoice'" class="voice-editor-preview">
-      <button type="button" class="voice-editor-preview-button" :disabled="!draft.voice" :class="{ playing: voicePreviewing }" @click="previewVoice">
+    <div v-if="providerEnabled" class="voice-editor-preview">
+      <button type="button" class="voice-editor-preview-button" :disabled="!canPreview && !voicePreviewing" :class="{ playing: voicePreviewing }" @click="previewVoice">
         <i :class="voicePreviewing ? 'fas fa-stop' : 'fas fa-play'"></i>
         {{ voicePreviewing ? t('character.mgr.previewStop') : t('character.mgr.preview') }}
       </button>

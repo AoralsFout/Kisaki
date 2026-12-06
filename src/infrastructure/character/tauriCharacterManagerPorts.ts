@@ -23,6 +23,15 @@ const voiceEditorPorts: CharacterVoiceEditorPorts = {
       voiceId: request.voiceId,
       voiceLanguage: request.voiceLanguage,
       deduplicate: false,
+      preview: request.provider === 'cosyvoice'
+        ? { provider: 'cosyvoice', voiceModel: request.voiceModel }
+        : {
+          provider: 'gptsovits',
+          refAudioPath: request.gptsovitsRefAudio,
+          promptText: request.gptsovitsPromptText,
+          promptLang: request.gptsovitsPromptLang,
+          textLang: request.voiceLanguage,
+        },
     })
   },
   cancelPreview(reason = 'preview-cancelled', resetDedupe = true) {

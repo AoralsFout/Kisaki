@@ -93,6 +93,23 @@ describe('CharacterVoiceEditor', () => {
     await vi.waitFor(() => expect(wrapper.get('.voice-editor-preview-button').text()).toContain('character.mgr.preview'))
   })
 
+  it('GPT-SoVITS 使用当前参考音频草稿，音色 ID 可以为空', async () => {
+    const preview = vi.fn().mockResolvedValue({ status: 'played' })
+    const wrapper = mount(CharacterVoiceEditor, {
+      props: { draft: { ...draft(), voice: '' }, provider: 'gptsovits', ports: ports({ preview }) },
+    })
+
+    const button = wrapper.get('.voice-editor-preview-button')
+    expect(button.attributes('disabled')).toBeUndefined()
+    await button.trigger('click')
+
+    expect(preview).toHaveBeenCalledWith(expect.objectContaining({
+      provider: 'gptsovits', voiceId: '', gptsovitsRefAudio: 'ref.wav',
+      gptsovitsPromptText: 'こんにちは', gptsovitsPromptLang: 'ja-JP',
+    }))
+    expect(wrapper.emitted('change')).toBeUndefined()
+  })
+
   it('试听失败仅显示诊断，不影响草稿编辑', async () => {
     const preview = vi.fn().mockRejectedValue(new Error('服务不可用'))
     const editorPorts = ports({ preview })

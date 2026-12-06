@@ -9,7 +9,7 @@ const log = createLogger('TtsOrchestrator')
 export const ttsPlaybackOrchestrator = new TtsPlaybackOrchestrator({
   isEnabled: () => ttsEngine.isEnabled(),
   provider: () => getTtsProvider(),
-  play: (text, voiceId, hooks) => ttsEngine.speakTextStreaming(text, voiceId, hooks),
+  play: (text, voiceId, hooks, preview) => ttsEngine.speakTextStreaming(text, voiceId, hooks, preview),
   cancel: () => ttsEngine.cancel(),
 })
 

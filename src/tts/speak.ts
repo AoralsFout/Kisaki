@@ -15,7 +15,7 @@
 import { getTtsProvider } from './config'
 import { createLogger } from '../utils/logger'
 import { STORAGE_TTS_ENABLED } from '../constants'
-import type { AudioSource, TtsProvider } from '../application/tts/ttsProvider'
+import type { AudioSource, TtsPreview, TtsProvider, TtsSynthesisRequest } from '../application/tts/ttsProvider'
 import { findAudioSink, selectAudioSink, type AudioSink } from '../application/tts/audioSink'
 import { HtmlAudioSink } from './sinks/htmlAudioSink'
 import { Live2DLipSyncSink, type VoicePlayer } from './sinks/live2DLipSyncSink'
@@ -130,10 +130,10 @@ export class TtsEngine {
   }
 
   /** 合成并流式播报文本（边接收边播放，延迟更低） */
-  async speakTextStreaming(text: string, voiceId: string, hooks: TtsPlaybackHooks = {}): Promise<TtsPlaybackResult> {
+  async speakTextStreaming(text: string, voiceId: string, hooks: TtsPlaybackHooks = {}, preview?: TtsPreview): Promise<TtsPlaybackResult> {
     if (!text.trim()) return { status: 'skipped', reason: 'empty_text' }
     if (!this.isEnabled()) return { status: 'skipped', reason: 'disabled' }
-    const providerId = getTtsProvider()
+    const providerId = preview?.provider ?? getTtsProvider()
     if (providerId === 'none') return { status: 'skipped', reason: 'provider_none' }
     this.cancel()
 
@@ -141,7 +141,7 @@ export class TtsEngine {
     this.currentController = controller
 
     try {
-      return await this.playStreaming(providerId, text, voiceId, controller, hooks)
+      return await this.playStreaming(providerId, { text, voiceId, ...(preview ? { preview } : {}) }, controller, hooks)
     } catch (error) {
       log.warn('tts.speak_text_streaming.warn', '流式播报失败', error)
       return {
@@ -161,8 +161,7 @@ export class TtsEngine {
    */
   private async playStreaming(
     providerId: TtsProvider['id'],
-    text: string,
-    voiceId: string,
+    request: TtsSynthesisRequest,
     controller: AbortController,
     hooks: TtsPlaybackHooks,
   ): Promise<TtsPlaybackResult> {
@@ -172,7 +171,7 @@ export class TtsEngine {
     // 需要完整音频文件的 Sink（如 Live2D 口型）只能消费批合成结果。
     if (!this.preferBuffered() && provider.stream) {
       const streamed = await provider.stream(
-        { text, voiceId },
+        request,
         { signal: controller.signal, onSynthesisStart: hooks.onSynthesisStart },
       )
       if (streamed.status === 'skipped') return this.reportSkip(streamed)
@@ -191,20 +190,17 @@ export class TtsEngine {
       streamed.source.cancel()
     }
 
-    return this.speakBuffered(providerId, text, voiceId, controller, hooks)
+    return this.speakBuffered(provider, request, controller, hooks)
   }
 
   private async speakBuffered(
-    providerId: TtsProvider['id'],
-    text: string,
-    voiceId: string,
+    provider: TtsProvider,
+    request: TtsSynthesisRequest,
     controller: AbortController,
     hooks: TtsPlaybackHooks,
   ): Promise<TtsPlaybackResult> {
-    const provider = this.providers.get(providerId)
-    if (!provider) return { status: 'failed', reason: `unsupported_provider:${providerId}` }
     const synthesis = await provider.synthesize(
-      { text, voiceId },
+      request,
       { signal: controller.signal, onSynthesisStart: hooks.onSynthesisStart },
     )
     if (synthesis.status === 'skipped') return this.reportSkip(synthesis)

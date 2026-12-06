@@ -1,3 +1,5 @@
+import type { TtsPreview } from './ttsProvider'
+
 export type TtsPlaybackStatus = 'played' | 'skipped' | 'failed' | 'cancelled'
 
 export interface TtsPlaybackResult {
@@ -36,12 +38,13 @@ export interface TtsPlaybackRequest {
   voiceLanguage: string
   /** 聊天回复默认去重；显式试听可选择不去重。 */
   deduplicate?: boolean
+  preview?: TtsPreview
 }
 
 export interface TtsPlaybackEnginePort {
   isEnabled(): boolean
   provider(): TtsPlaybackSnapshot['provider']
-  play(text: string, voiceId: string, hooks: TtsPlaybackHooks): Promise<TtsPlaybackResult>
+  play(text: string, voiceId: string, hooks: TtsPlaybackHooks, preview?: TtsPreview): Promise<TtsPlaybackResult>
   cancel(): void
 }
 
@@ -80,7 +83,7 @@ export class TtsPlaybackOrchestrator {
 
   async play(request: TtsPlaybackRequest): Promise<TtsPlaybackResult> {
     const text = request.text.trim()
-    const provider = this.engine.provider()
+    const provider = request.preview?.provider ?? this.engine.provider()
     // 每个被接受的播放请求都独占这条输出通道，
     // 即便预检随后判定该请求应当跳过。
     this.cancelActive('superseded')
@@ -109,7 +112,7 @@ export class TtsPlaybackOrchestrator {
       const result = await this.engine.play(text, request.voiceId, {
         onSynthesisStart: () => this.transitionCurrent(id, 'synthesizing'),
         onFirstAudio: () => this.transitionCurrent(id, 'playing', true),
-      })
+      }, request.preview)
       if (this.active?.id !== id || this.active.state === 'cancelled') {
         return { status: 'cancelled', reason: this.active?.id === id ? this.active.reason : 'superseded' }
       }

@@ -30,7 +30,13 @@ export interface StreamedAudioSource {
 
 export type AudioSource = BufferedAudioSource | StreamedAudioSource
 
+/** 角色编辑草稿只用于一次试听，提供方配置与凭据仍由适配器读取。 */
+export type TtsPreview =
+  | { provider: 'cosyvoice'; voiceModel: string }
+  | { provider: 'gptsovits'; refAudioPath: string; promptText: string; promptLang: string; textLang: string }
+
 export interface TtsSynthesisRequest {
+  preview?: TtsPreview
   text: string
   voiceId: string
 }

@@ -1,5 +1,6 @@
 import type {
   TtsProvider,
+  TtsSynthesisRequest,
   TtsStreamResult,
   TtsSynthesisResult,
 } from '../../application/tts/ttsProvider'
@@ -31,21 +32,21 @@ export class GptSoVitsProvider implements TtsProvider {
 
   constructor(private readonly dependencies: GptSoVitsProviderDependencies = defaultDependencies) {}
 
-  private async preflight(): Promise<
+  private async preflight({ preview }: TtsSynthesisRequest): Promise<
     | { status: 'ready'; character: GptSoVitsCharacterParams }
     | { status: 'skipped'; reason: string }
   > {
     if (!this.dependencies.loadConfig().apiUrl) return { status: 'skipped', reason: 'missing_api_url' }
-    const character = await this.dependencies.loadCharacterParams()
+    const character = preview?.provider === 'gptsovits' ? preview : await this.dependencies.loadCharacterParams()
     if (!character.refAudioPath) return { status: 'skipped', reason: 'missing_ref_audio' }
     return { status: 'ready', character }
   }
 
   async synthesize(
-    request: { text: string; voiceId: string },
+    request: TtsSynthesisRequest,
     context: { signal: AbortSignal; onSynthesisStart?: () => void },
   ): Promise<TtsSynthesisResult> {
-    const preflight = await this.preflight()
+    const preflight = await this.preflight(request)
     if (preflight.status === 'skipped') return preflight
     const { character } = preflight
     if (context.signal.aborted) return { status: 'cancelled' }
@@ -67,10 +68,10 @@ export class GptSoVitsProvider implements TtsProvider {
 
   /** GPT-SoVITS 流式固定返回 WAV 头 + 裸 PCM，因此交给 PCM Sink 排程。 */
   async stream(
-    request: { text: string; voiceId: string },
+    request: TtsSynthesisRequest,
     context: { signal: AbortSignal; onSynthesisStart?: () => void },
   ): Promise<TtsStreamResult> {
-    const preflight = await this.preflight()
+    const preflight = await this.preflight(request)
     if (preflight.status === 'skipped') return preflight
     const { character } = preflight
     if (context.signal.aborted) return { status: 'cancelled' }

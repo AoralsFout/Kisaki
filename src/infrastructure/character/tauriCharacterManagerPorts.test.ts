@@ -54,6 +54,7 @@ describe('角色管理的生产音色端口', () => {
       voiceId: 'voice-1',
       voiceLanguage: 'zh-CN',
       deduplicate: false,
+      preview: { provider: 'cosyvoice', voiceModel: 'cosyvoice-v3-flash' },
     })
     voice.cancelPreview()
     expect(mocks.cancel).toHaveBeenCalledWith('preview-cancelled', true)
