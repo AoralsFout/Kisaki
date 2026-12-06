@@ -1,15 +1,11 @@
-import type { TtsPreview } from './ttsProvider'
+import type { TtsPlaybackHooks, TtsPreview } from './ttsProvider'
+export type { TtsPlaybackHooks } from './ttsProvider'
 
 export type TtsPlaybackStatus = 'played' | 'skipped' | 'failed' | 'cancelled'
 
 export interface TtsPlaybackResult {
   status: TtsPlaybackStatus
   reason?: string
-}
-
-export interface TtsPlaybackHooks {
-  onSynthesisStart?: () => void
-  onFirstAudio?: () => void
 }
 
 export type TtsPlaybackState =

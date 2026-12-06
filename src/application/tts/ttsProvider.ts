@@ -1,4 +1,7 @@
-import type { TtsPlaybackHooks } from './ttsPlaybackOrchestrator'
+export interface TtsPlaybackHooks {
+  onSynthesisStart?: () => void
+  onFirstAudio?: () => void
+}
 
 export interface BufferedAudioSource {
   kind: 'buffered'
