@@ -13,7 +13,7 @@
  *   - 「稍后再说」emit('later') 仅收起引导，父组件记录搁置状态并保留可恢复的配置待办。
  *
  * 就绪状态检测：
- *   - API：loadConfigSecure()（含密钥链/本地解密），跨窗口 storage 事件触发刷新
+ *   - API：loadConfigSecure()（读取系统密钥链），跨窗口 storage 事件触发刷新
  *     （设置窗口保存配置后，主窗口同源收到 storage 事件自动重查）。就绪仅表示配置已保存，
  *     不代表连接测试通过。
  *   - 角色：charStore.availableList 为响应式，App.vue 收到 characters-changed

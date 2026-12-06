@@ -1,16 +1,14 @@
 /**
  * 联网搜索配置管理（localStorage）
  *
- * 与 AI / TTS 配置一致：API Key 经 utils/crypto 加密后存盘，
+ * 与 AI / TTS 配置一致：API Key 保存在系统密钥链中，
  * 解密结果仅缓存在内存，跨窗口通过 storage 事件失效缓存。
  */
-import { createLogger } from '../../utils/logger'
 import { STORAGE_SEARCH_CONFIG } from '../../constants'
 import { SecretBackedSettings } from '../../application/settings/secretBackedSettings'
-import { localSettingsStore } from '../../infrastructure/settings/localSettingsStore'
+import { credentialSettingsStore } from '../../infrastructure/settings/localSettingsStore'
 import { secretStoreGateway } from '../../utils/secretStore'
 
-const log = createLogger('SearchConfig')
 const STORAGE_KEY = STORAGE_SEARCH_CONFIG
 
 /** 支持的搜索提供方 */
@@ -26,8 +24,6 @@ export interface SearchConfig {
   baseURL: string
   /** 是否启用联网搜索（关闭时 web_search 工具直接返回未启用提示） */
   enabled: boolean
-  /** Key 存储方式标记：'keychain' 时明文在系统密钥链，apiKey 字段为空 */
-  keyStorage?: 'keychain'
 }
 
 /** 默认配置 */
@@ -45,30 +41,13 @@ export const SEARCH_PROVIDERS: { value: SearchProvider; label: string; icon: str
   { value: 'searxng', label: 'SearXNG（自建）', icon: 'fa-server', needsKey: false, needsBaseURL: true },
 ]
 
-const searchSettings = new SecretBackedSettings<SearchConfig>(localSettingsStore, secretStoreGateway, {
+const searchSettings = new SecretBackedSettings<SearchConfig>(credentialSettingsStore, secretStoreGateway, {
   storageKey: STORAGE_KEY,
   defaults: DEFAULT_SEARCH_CONFIG,
   secretKind: 'search_api_key',
-  looksPlaintext: key => key.startsWith('tvly-') || key.length <= 20,
-  telemetry: {
-    secretMigrated: storage => log.debug('search_config.settings.debug', '搜索 API Key 已迁移到更安全的存储', { storage }),
-    secretUnavailable: reason => log.error(
-      'search_config.load_search_config_secure.error',
-      reason === 'transient'
-        ? '搜索 API Key 读取失败（瞬时），保留配置待重试'
-        : '搜索 API Key 无法读取（密钥链条目丢失或本地密文损坏），请重新配置',
-      new Error(reason),
-      { reason },
-    ),
-  },
 })
 
 export function loadSearchConfig(): SearchConfig { return searchSettings.load() }
-
-export function saveSearchConfig(config: SearchConfig): void {
-  searchSettings.save(config)
-  log.debug("search_config.save_search_config.debug", `搜索配置已保存 (provider: ${config.provider}, enabled: ${config.enabled})`, { config_provider: config.provider, config_enabled: config.enabled })
-}
 
 /** 配置是否可用：已启用 且 (searxng 有 baseURL / 其它有 apiKey) */
 export function isSearchConfigValid(config: SearchConfig): boolean {
@@ -77,12 +56,12 @@ export function isSearchConfigValid(config: SearchConfig): boolean {
   return Boolean(config.apiKey)
 }
 
-/** 保存配置并加密 API Key */
+/** 保存配置和系统密钥链引用 */
 export function saveSearchConfigSecure(config: SearchConfig): Promise<void> {
   return searchSettings.saveSecure(config)
 }
 
-/** 加载配置并解密 API Key，自动迁移旧明文 */
+/** 按已保存的引用读取 API Key */
 export function loadSearchConfigSecure(): Promise<SearchConfig> {
   return searchSettings.loadSecure()
 }

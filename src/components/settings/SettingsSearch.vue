@@ -6,7 +6,7 @@ import { ref, onMounted, computed } from 'vue'
 import { useEditableForm } from '../../utils/editableForm'
 import { useI18n } from 'vue-i18n'
 import {
-  loadSearchConfigSecure, saveSearchConfigSecure,
+  loadSearchConfig, loadSearchConfigSecure, saveSearchConfigSecure,
   DEFAULT_SEARCH_CONFIG, SEARCH_PROVIDERS,
 } from '../../agent/tools/searchConfig'
 import type { SearchConfig } from '../../agent/tools/searchConfig'
@@ -26,7 +26,12 @@ const currentProvider = computed(() =>
 )
 
 onMounted(async () => {
-  searchConfig.value = { ...await loadSearchConfigSecure() }
+  try {
+    searchConfig.value = { ...await loadSearchConfigSecure() }
+  } catch (failure) {
+    searchConfig.value = { ...loadSearchConfig() }
+    error.value = failure instanceof Error ? failure.message : String(failure)
+  }
   form.reset()
 })
 

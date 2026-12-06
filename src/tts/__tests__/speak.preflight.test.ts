@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_COSYVOICE_CONFIG, saveCosyVoiceConfig, setTtsProvider } from '../config'
+import { DEFAULT_COSYVOICE_CONFIG, saveCosyVoiceConfigSecure, setTtsProvider } from '../config'
 import { TtsEngine } from '../speak'
 
 describe('TtsEngine preflight telemetry', () => {
@@ -27,7 +27,7 @@ describe('TtsEngine preflight telemetry', () => {
   })
 
   it('does not report synthesis start when provider configuration is incomplete', async () => {
-    saveCosyVoiceConfig({ ...DEFAULT_COSYVOICE_CONFIG, apiKey: '' })
+    await saveCosyVoiceConfigSecure({ ...DEFAULT_COSYVOICE_CONFIG, apiKey: '' })
     const onSynthesisStart = vi.fn()
     const result = await new TtsEngine().speakTextStreaming('hello', 'voice', { onSynthesisStart })
 

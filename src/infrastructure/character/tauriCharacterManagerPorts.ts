@@ -14,7 +14,7 @@ const voiceEditorPorts: CharacterVoiceEditorPorts = {
   async loadVoices() {
     const config = await loadCosyVoiceConfigSecure()
     if (!isCosyVoiceConfigValid(config)) throw new Error('请先配置 CosyVoice API Key')
-    return fetchVoiceList({ apiKey: config.apiKey })
+    return fetchVoiceList(config)
   },
   preview(request) {
     return ttsPlaybackOrchestrator.play({

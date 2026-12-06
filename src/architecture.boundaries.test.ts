@@ -229,7 +229,7 @@ function memberCallsOf(source: string): string[] {
   return calls
 }
 
-function tauriMarkerUses(source: string, file: string, allowLegacyPlatform = false): string[] {
+function tauriMarkerUses(source: string, file: string): string[] {
   const markers: string[] = []
   const visit = (node: ts.Node): void => {
     const parent = node.parent
@@ -238,10 +238,7 @@ function tauriMarkerUses(source: string, file: string, allowLegacyPlatform = fal
       || (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.InKeyword)
     ))
     if (staticName && (node.text === '__TAURI__' || node.text === '__TAURI_INTERNALS__')) {
-      const legacyPlatform = allowLegacyPlatform && node.text === '__TAURI_INTERNALS__'
-        && ts.isPropertyAccessExpression(parent) && ts.isPropertyAccessExpression(parent.parent)
-        && parent.parent.expression === parent && parent.parent.name.text === 'platform'
-      if (!legacyPlatform) markers.push(node.text)
+      markers.push(node.text)
     }
     ts.forEachChild(node, visit)
   }
@@ -649,17 +646,14 @@ describe('architecture boundaries', () => {
   })
 
   it('keeps Tauri environment detection in one adapter', () => {
-    const migrations = join(SOURCE_ROOT, 'utils', 'crypto.ts')
     const adapter = join(SOURCE_ROOT, 'infrastructure', 'tauriEnvironment.ts')
     const violations = productionFiles.flatMap(file => file === adapter ? [] : (
-      // 旧密文需要原样保留平台指纹读取。
-      tauriMarkerUses(sourceOf(file), file, file === migrations)
+      tauriMarkerUses(sourceOf(file), file)
         .map(marker => `${relative(SOURCE_ROOT, file)} -> ${marker}`)
     ))
     expect(violations).toEqual([])
     expect(tauriMarkerUses("window['__TAURI__']; '__TAURI_INTERNALS__' in window", 'fixture.ts'))
       .toEqual(['__TAURI__', '__TAURI_INTERNALS__'])
-    expect(tauriMarkerUses('window.__TAURI_INTERNALS__?.platform', migrations, true)).toEqual([])
   })
 
   it('routes credential writes and resets through secret-backed settings', () => {
@@ -669,7 +663,7 @@ describe('architecture boundaries', () => {
         .some(dependency => resolveProductionModule(file, dependency) === gateway))
       .map(file => relative(SOURCE_ROOT, file).split('\\').join('/'))
       .sort()
-    expect(consumers).toEqual(['agent/tools/searchConfig.ts', 'ai/client.ts', 'tts/config.ts'])
+    expect(consumers).toEqual(['agent/tools/searchConfig.ts', 'ai/client.ts', 'components/settings/SettingsPrivacy.vue', 'tts/config.ts'])
   })
 
   it('keeps outbound request policy in the shared executor', () => {

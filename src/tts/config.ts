@@ -5,7 +5,7 @@ import type { CosyVoiceConfig, CosyVoiceModel, CosyVoiceRegion, GptSoVitsConfig,
 import { createLogger } from '../utils/logger'
 import { STORAGE_COSYVOICE_CONFIG, STORAGE_GPTSOVITS_CONFIG, STORAGE_TTS_PROVIDER } from '../constants'
 import { SecretBackedSettings } from '../application/settings/secretBackedSettings'
-import { localSettingsStore } from '../infrastructure/settings/localSettingsStore'
+import { credentialSettingsStore, localSettingsStore } from '../infrastructure/settings/localSettingsStore'
 import { secretStoreGateway } from '../utils/secretStore'
 
 const log = createLogger('TTSConfig')
@@ -43,41 +43,24 @@ export const MODELS: { label: string; value: CosyVoiceModel }[] = [
   { label: 'CosyVoice v1', value: 'cosyvoice-v1' },
 ]
 
-const cosyVoiceSettings = new SecretBackedSettings<CosyVoiceConfig>(localSettingsStore, secretStoreGateway, {
+const cosyVoiceSettings = new SecretBackedSettings<CosyVoiceConfig>(credentialSettingsStore, secretStoreGateway, {
   storageKey: STORAGE_KEY,
   defaults: DEFAULT_COSYVOICE_CONFIG,
   secretKind: 'cosyvoice_api_key',
-  looksPlaintext: key => key.startsWith('sk-') || key.length <= 20,
-  telemetry: {
-    secretMigrated: storage => log.debug('ttsconfig.cosyvoice_settings.debug', 'CosyVoice API Key 已迁移到更安全的存储', { storage }),
-    secretUnavailable: reason => log.error(
-      'ttsconfig.load_cosy_voice_config_secure.error',
-      reason === 'transient'
-        ? 'CosyVoice API Key 读取失败（瞬时），保留配置待重试'
-        : 'CosyVoice API Key 无法读取（密钥链条目丢失或本地密文损坏），请重新配置',
-      new Error(reason),
-      { reason },
-    ),
-  },
 })
 
 export function loadCosyVoiceConfig(): CosyVoiceConfig { return cosyVoiceSettings.load() }
-
-export function saveCosyVoiceConfig(config: CosyVoiceConfig): void {
-  cosyVoiceSettings.save(config)
-  log.debug("ttsconfig.save_cosy_voice_config.debug", `CosyVoice 配置已保存 (模型: ${config.model}, 地域: ${config.region})`, { config_model: config.model, config_region: config.region })
-}
 
 export function isCosyVoiceConfigValid(config: CosyVoiceConfig): boolean {
   return Boolean(config.apiKey)
 }
 
-/** 保存配置并加密 API Key */
+/** 保存配置和系统密钥链引用 */
 export function saveCosyVoiceConfigSecure(config: CosyVoiceConfig): Promise<void> {
   return cosyVoiceSettings.saveSecure(config)
 }
 
-/** 加载配置并解密 API Key，自动迁移旧明文 */
+/** 按已保存的引用读取 API Key */
 export function loadCosyVoiceConfigSecure(): Promise<CosyVoiceConfig> {
   return cosyVoiceSettings.loadSecure()
 }

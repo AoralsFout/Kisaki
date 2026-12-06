@@ -3,13 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const resolveSecretMock = vi.hoisted(() => vi.fn())
 vi.mock('../../utils/secretStore', () => ({
   secretStoreGateway: {
-    persist: vi.fn(),
-    resolve: resolveSecretMock,
+    write: vi.fn().mockResolvedValue(undefined),
+    read: resolveSecretMock,
     delete: vi.fn(),
   },
 }))
 
-import { chat, saveConfig } from '../client'
+import { chat, saveConfigSecure } from '../client'
 
 function sseStream(events: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()
@@ -22,11 +22,11 @@ function sseStream(events: string[]): ReadableStream<Uint8Array> {
 }
 
 describe('chat stream tool call deltas', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     localStorage.clear()
     resolveSecretMock.mockReset()
-    resolveSecretMock.mockResolvedValue({ key: 'test-key' })
-    saveConfig({ baseURL: 'http://localhost/v1', apiKey: 'test-key', model: 'test-model' })
+    resolveSecretMock.mockResolvedValue('test-key')
+    await saveConfigSecure({ baseURL: 'http://localhost/v1', apiKey: 'test-key', model: 'test-model' })
   })
 
   afterEach(() => {

@@ -37,40 +37,26 @@ interface ToolDef {
 
 import { STORAGE_AI_CONFIG } from '../constants'
 import { SecretBackedSettings } from '../application/settings/secretBackedSettings'
-import { localSettingsStore } from '../infrastructure/settings/localSettingsStore'
+import { credentialSettingsStore } from '../infrastructure/settings/localSettingsStore'
 import { secretStoreGateway } from '../utils/secretStore'
 
 /** 保存的配置键名 */
 const STORAGE_KEY = STORAGE_AI_CONFIG
 
-const settings = new SecretBackedSettings<AIConfig>(localSettingsStore, secretStoreGateway, {
+const settings = new SecretBackedSettings<AIConfig>(credentialSettingsStore, secretStoreGateway, {
   storageKey: STORAGE_KEY,
   defaults: DEFAULT_CONFIG,
   secretKind: 'ai_api_key',
-  looksPlaintext: key => key.startsWith('sk-') || key.length <= 20,
-  telemetry: {
-    secretMigrated: storage => log.debug('api.settings.debug', '配置中的 API Key 已迁移到更安全的存储', { storage }),
-    secretUnavailable: reason => log.error(
-      'api.load_config_secure.error',
-      reason === 'transient'
-        ? 'API Key 读取失败（瞬时），保留配置待重试'
-        : 'API Key 无法读取（密钥链条目丢失或本地密文损坏），请重新配置',
-      new Error(reason),
-      { reason },
-    ),
-  },
 })
 
 export function loadConfig(): AIConfig { return settings.load() }
 
-export function saveConfig(config: AIConfig): void { settings.save(config) }
-
-/** 保存配置并加密 API Key */
+/** 保存配置和系统密钥链引用 */
 export function saveConfigSecure(config: AIConfig): Promise<void> {
   return settings.saveSecure(config)
 }
 
-/** 加载配置并解密 API Key，自动迁移旧明文 */
+/** 按已保存的引用读取 API Key */
 export function loadConfigSecure(): Promise<AIConfig> {
   return settings.loadSecure()
 }

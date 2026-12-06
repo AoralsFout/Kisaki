@@ -369,7 +369,7 @@ export default {
       desc: 'Kisaki 尊重你的隱私。以下說明應用程式如何處理資料。',
       local: {
         title: '資料保存在本機',
-        body: 'API Key、搜尋 Key、對話歷史、角色與對話資料均僅保存在你的裝置上。敏感憑證優先存入系統鑰匙圈（Windows 憑證管理員 / macOS 鑰匙圈 / Linux Secret Service），不可用時回退到本機加密儲存。',
+        body: 'API Key、搜尋 Key、對話歷史、角色與會話資料均保存在你的裝置上。憑證存入系統鑰匙圈，使用 API Key 需要可用的系統憑證服務。',
       },
       network: {
         title: '網路請求',

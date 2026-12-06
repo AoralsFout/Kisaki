@@ -4,7 +4,7 @@
  * 通过 DashScope HTTP API 管理音色（查询列表等）。
  */
 import { loadCosyVoiceConfig, getHttpUrl } from './config'
-import type { VoiceInfo, CosyVoiceConfig } from './types'
+import type { VoiceInfo } from './types'
 import { createLogger } from '../utils/logger'
 import { RequestError } from '../application/net/requestError'
 import { RequestExecutor, type RequestTelemetrySink } from '../application/net/requestExecutor'
@@ -25,10 +25,8 @@ const telemetry: RequestTelemetrySink = {
 const executor = new RequestExecutor(telemetry)
 
 /** 从服务端查询用户创建的自定义音色列表 */
-export async function fetchVoiceList(overrides?: Partial<CosyVoiceConfig>): Promise<VoiceInfo[]> {
-  const config = { ...loadCosyVoiceConfig(), ...overrides }
-  // 如果调用方传入了解密后的 apiKey，优先使用
-  const apiKey = overrides?.apiKey ?? config.apiKey
+export async function fetchVoiceList(config = loadCosyVoiceConfig()): Promise<VoiceInfo[]> {
+  const apiKey = config.apiKey
   if (!apiKey) {
     log.warn("ttsapi.fetch_voice_list.warn", "fetchVoiceList: API Key 未配置")
     throw new Error('请先配置 CosyVoice API Key')

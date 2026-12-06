@@ -17,6 +17,14 @@ export const localSettingsStore: SettingsStoragePort = {
   },
 }
 
+/** 凭据引用的提交必须能区分落盘成功与失败。 */
+export const credentialSettingsStore: SettingsStoragePort = {
+  read: key => localStorage.getItem(key),
+  write(key, value) {
+    localStorage.setItem(key, value)
+  },
+}
+
 /**
  * 全应用唯一的跨窗口配置监听：把 storage 事件转成配置变更流。
  * 配置消费者订阅 change stream，不再各自注册 window 监听器。

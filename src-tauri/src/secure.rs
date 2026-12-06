@@ -9,7 +9,7 @@
 //!   - Linux：Secret Service（GNOME Keyring / KWallet，走 DBus）
 //!
 //! 任一平台不可用（如 Linux 无桌面密钥服务）时命令返回 Err，
-//! 前端据此回退到本地加密存储。
+//! 前端据此提示用户检查系统密钥服务。
 
 use keyring::Entry;
 

@@ -266,6 +266,7 @@ const onboardingDone = ref(false)
 const onboardingDismissed = ref(false)
 // API 配置是否已保存（仅代表字段完整，不代表连接测试通过）
 const apiConfigured = ref(false)
+const apiCredentialError = ref('')
 
 function isOnboardingDone(): boolean {
   try { return localStorage.getItem(STORAGE_ONBOARDING_DONE) === '1' } catch { return true }
@@ -278,8 +279,10 @@ function isOnboardingDismissed(): boolean {
 async function refreshApiConfigured() {
   try {
     apiConfigured.value = isConfigValid(await loadConfigSecure())
-  } catch {
+    apiCredentialError.value = ''
+  } catch (error) {
     apiConfigured.value = false
+    apiCredentialError.value = error instanceof Error ? error.message : String(error)
   }
 }
 
@@ -395,6 +398,8 @@ async function handleSend(payload: ChatInputPayload): Promise<boolean> {
   }
   if (noCharacter.value || chat.isProcessing) return false
   if (!charStore.hasActiveRenderer()) return false
+  await refreshApiConfigured()
+  if (apiCredentialError.value) return false
   // 消息一经接受立即收起对话框（历史折叠回一条消息高度），不等生成完成；
   // 被拒绝（未配置/断网/处理中）时重新弹出，草稿与错误提示仍保留在输入框内
   chat.closeInput()
@@ -586,6 +591,7 @@ async function handleSelectCharacter(charId: string) {
 
       <!-- 输入框常驻轨道底部；收起时随轨道移出窗口裁剪区 -->
       <template #input>
+        <p v-if="chat.showInput && apiCredentialError" class="form-hint" role="alert">{{ apiCredentialError }}</p>
         <InputBox :visible="chat.showInput" :disabled="chat.isProcessing" :draft-key="sessionStore.currentSessionId"
           :valid-draft-keys="sessionStore.sessionList.map(s => s.id)" :submit="handleSend"
           :title="sessionStore.currentSession?.name" @close="chat.closeInput()"

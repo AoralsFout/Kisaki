@@ -372,7 +372,7 @@ export default {
       desc: 'Kisaki 尊重你的隐私。以下说明应用如何处理数据。',
       local: {
         title: '数据保存在本地',
-        body: 'API Key、搜索 Key、对话历史、角色与会话数据均仅保存在你的设备上。敏感凭据优先存入系统密钥链（Windows 凭据管理器 / macOS 钥匙串 / Linux Secret Service），不可用时回退到本地加密存储。',
+        body: 'API Key、搜索 Key、对话历史、角色与会话数据均保存在你的设备上。凭据存入系统密钥链，使用 API Key 需要可用的系统密钥服务。',
       },
       network: {
         title: '网络请求',

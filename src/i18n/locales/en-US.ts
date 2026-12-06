@@ -369,7 +369,7 @@ export default {
       desc: 'Kisaki respects your privacy. Here is how the app handles your data.',
       local: {
         title: 'Data stays on your device',
-        body: 'Your API key, search key, chat history, characters and sessions are stored only on your device. Sensitive credentials are stored in the OS keychain (Windows Credential Manager / macOS Keychain / Linux Secret Service) first, falling back to encrypted local storage when unavailable.',
+        body: 'Credentials, conversations, and character data are stored on your device. API keys require a working system keychain.',
       },
       network: {
         title: 'Network requests',

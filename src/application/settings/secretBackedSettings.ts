@@ -1,40 +1,20 @@
-import type { PersistedSecret, SecretGateway, SecretKind, SecretStorage } from './secretGateway'
+import type { SecretGateway, SecretKind, SecretReference } from './secretGateway'
 import type { SettingsStoragePort } from './settingsStorage'
 import { subscribeSettingsChange } from './settingsChangeStream'
 
-/** 所有带 API Key 的配置文档都遵循同一形状。 */
 export interface SecretBackedConfig {
   apiKey: string
-  keyStorage?: 'keychain'
 }
 
-export type SecretFailureReason = 'transient' | 'unrecoverable'
-
-/** 仓库只描述「发生了什么」，事件名由各配置模块自己绑定。 */
-export interface SecretBackedSettingsTelemetry {
-  secretMigrated(storage: SecretStorage): void
-  secretUnavailable(reason: SecretFailureReason): void
-}
-
-export interface SecretBackedSettingsOptions<T extends SecretBackedConfig> {
-  /** localStorage 键名，同时作为变更流的匹配键。 */
+interface SecretBackedSettingsOptions<T extends SecretBackedConfig> {
   storageKey: string
   defaults: T
   secretKind: SecretKind
-  /** 判断磁盘上的值是否为旧明文，用于迁移到密钥链。 */
-  looksPlaintext(key: string): boolean
-  telemetry: SecretBackedSettingsTelemetry
 }
 
-/**
- * 一份「配置文档 + 其中的 API Key」的统一生命周期。
- *
- * 承担此前在 AI / TTS / Search 三处各写一遍的逻辑：明文读取、解密缓存、
- * 保存时加密、旧明文迁移、跨窗口失效，以及密钥不可恢复时的降级。
- */
+/** 配置提交时切换密钥引用，服务地址与凭据始终由同一份配置选择。 */
 export class SecretBackedSettings<T extends SecretBackedConfig> {
   private unlocked: { raw: string; key: string } | null = null
-  private revision = 0
   private operationTail: Promise<void> = Promise.resolve()
 
   constructor(
@@ -44,120 +24,84 @@ export class SecretBackedSettings<T extends SecretBackedConfig> {
   ) {
     subscribeSettingsChange(changedKeys => {
       if (!changedKeys.includes(this.options.storageKey)) return
-      // 其它窗口改过这份配置：失效缓存并立即重新解密，避免继续使用旧凭据。
-      this.invalidate()
-      void this.loadSecure().catch(() => { /* 下次读取会重试 */ })
+      this.unlocked = null
+      void this.loadSecure().catch(() => { /* 使用时报告读取错误 */ })
     })
   }
 
-  /** 同步读取配置和与其对应的已解密密钥。 */
   load(): T {
-    const raw = this.storage.read(this.options.storageKey)
-    const config = this.parse(raw)
-    return this.unlocked && this.unlocked.raw === raw
-      ? { ...config, apiKey: this.unlocked.key }
-      : config
+    try {
+      const raw = this.storage.read(this.options.storageKey)
+      const { config } = this.parse(raw)
+      return this.unlocked?.raw === raw ? { ...config, apiKey: this.unlocked.key } : config
+    } catch {
+      return { ...this.options.defaults, apiKey: '' }
+    }
   }
 
-  save(config: T): void {
-    this.write(config)
-  }
-
-  /** 用同一条队列处理读取迁移、保存和清除。 */
   saveSecure(config: T): Promise<void> {
-    const input = { ...config }
+    const { apiKey, ...settings } = config
     return this.enqueue(async () => {
-      if (!input.apiKey) {
-        await this.secrets.delete(this.options.secretKind)
-        const { keyStorage: _marker, ...rest } = input
-        this.write({ ...rest, apiKey: '' } as T)
-        return
+      const reference: SecretReference | undefined = apiKey
+        ? `${this.options.secretKind}:${globalThis.crypto.randomUUID()}`
+        : undefined
+      const raw = JSON.stringify({ ...settings, secretRef: reference })
+      if (reference) await this.secrets.write(reference, apiKey)
+
+      let previous: SecretReference | undefined
+      try {
+        const previousRaw = this.storage.read(this.options.storageKey)
+        previous = this.parse(previousRaw).reference
+        if (!reference && previous && this.unlocked?.raw !== previousRaw) {
+          throw new Error('请先读取已保存的凭据，或重新填写 API Key 后再保存。')
+        }
+        // 存储写入应同步报告失败，留在磁盘的上一份配置仍引用原来的 Key。
+        this.storage.write(this.options.storageKey, raw)
+      } catch (error) {
+        if (reference) await this.secrets.delete(reference).catch(() => {})
+        throw error
       }
-      const persisted = await this.secrets.persist(this.options.secretKind, input.apiKey)
-      const raw = this.writeSecret(input, persisted)
-      this.unlocked = { raw, key: input.apiKey }
+
+      this.unlocked = reference ? { raw, key: apiKey } : null
+      if (previous) await this.secrets.delete(previous).catch(() => {})
     })
   }
 
   loadSecure(): Promise<T> {
-    return this.enqueue(() => this.resolveCurrentConfig())
-  }
+    return this.enqueue(async () => {
+      for (;;) {
+        const raw = this.storage.read(this.options.storageKey)
+        const { config, reference } = this.parse(raw)
+        if (raw === null || !reference) return config
+        if (this.unlocked?.raw === raw) return { ...config, apiKey: this.unlocked.key }
 
-  private parse(raw: string | null): T {
-    if (raw) {
-      try {
-        const { keyRevision: _revision, ...parsed } = JSON.parse(raw)
-        return { ...this.options.defaults, ...parsed } as T
-      } catch { /* 损坏的配置按默认值处理 */ }
-    }
-    return { ...this.options.defaults }
-  }
-
-  private async resolveCurrentConfig(): Promise<T> {
-    for (;;) {
-      let raw = this.storage.read(this.options.storageKey)
-      const revision = this.revision
-      const config = this.parse(raw)
-      if (this.unlocked && this.unlocked.raw === raw) return { ...config, apiKey: this.unlocked.key }
-      if (raw === null || (!config.apiKey && config.keyStorage !== 'keychain')) return config
-
-      const resolved = await this.secrets.resolve(
-        this.options.secretKind,
-        config.apiKey,
-        config.keyStorage,
-        this.options.looksPlaintext,
-      )
-      if (!this.isCurrent(raw, revision)) continue
-      if (resolved.key === null) {
-        if (resolved.readError) {
-          this.options.telemetry.secretUnavailable('transient')
-          return { ...config, apiKey: '' }
+        let key: string | null
+        try {
+          key = await this.secrets.read(reference)
+          if (!key) throw new Error('密钥链中缺少此凭据，请在设置中重新填写。')
+        } catch (error) {
+          if (raw !== this.storage.read(this.options.storageKey)) continue
+          throw error
         }
-        this.options.telemetry.secretUnavailable('unrecoverable')
-        const { keyStorage: _marker, ...rest } = config
-        const cleared = { ...rest, apiKey: '' } as T
-        this.write(cleared)
-        return cleared
+        if (raw !== this.storage.read(this.options.storageKey)) continue
+        this.unlocked = { raw, key }
+        return { ...config, apiKey: key }
       }
-
-      if (resolved.migration) {
-        const existingCiphertext = resolved.migration === 'prefer-keychain' ? config.apiKey : undefined
-        const persisted = await this.secrets.persist(this.options.secretKind, resolved.key, existingCiphertext)
-        if (!this.isCurrent(raw, revision)) continue
-        if (persisted.storage === 'keychain' || persisted.value !== existingCiphertext) {
-          raw = this.writeSecret(config, persisted)
-          this.options.telemetry.secretMigrated(persisted.storage)
-        }
-      }
-      this.unlocked = { raw, key: resolved.key }
-      return { ...config, apiKey: resolved.key }
-    }
-  }
-
-  private isCurrent(raw: string, revision: number): boolean {
-    return revision === this.revision && raw === this.storage.read(this.options.storageKey)
-  }
-
-  private writeSecret(config: T, persisted: PersistedSecret): string {
-    return this.write({
-      ...config,
-      apiKey: persisted.value,
-      keyStorage: persisted.storage === 'keychain' ? 'keychain' : undefined,
-      // 系统密钥链写入时配置里的 Key 为空，单独更新密钥也需让其它窗口收到存储事件。
-      keyRevision: persisted.storage === 'keychain' ? globalThis.crypto.randomUUID() : undefined,
     })
   }
 
-  private write(config: T & { keyRevision?: string }): string {
-    const raw = JSON.stringify(config)
-    this.storage.write(this.options.storageKey, raw)
-    this.invalidate()
-    return raw
-  }
-
-  private invalidate(): void {
-    this.unlocked = null
-    this.revision++
+  private parse(raw: string | null): { config: T; reference?: SecretReference } {
+    if (raw) {
+      try {
+        const { apiKey: _discarded, keyStorage: _storage, keyRevision: _revision, secretRef, ...settings } = JSON.parse(raw)
+        const prefix = `${this.options.secretKind}:`
+        const reference = typeof secretRef === 'string' && secretRef.startsWith(prefix)
+          ? secretRef as SecretReference
+          : undefined
+        return { config: { ...this.options.defaults, ...settings, apiKey: '' }, reference }
+      } catch { /* 损坏的配置从默认值开始 */ }
+    }
+    return { config: { ...this.options.defaults, apiKey: '' } }
   }
 
   private enqueue<Result>(operation: () => Promise<Result>): Promise<Result> {

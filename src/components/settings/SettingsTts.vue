@@ -10,7 +10,7 @@ import { ref, onMounted, computed } from 'vue'
 import { useEditableForm } from '../../utils/editableForm'
 import { useI18n } from 'vue-i18n'
 import {
-  loadCosyVoiceConfigSecure, saveCosyVoiceConfigSecure,
+  loadCosyVoiceConfig, loadCosyVoiceConfigSecure, saveCosyVoiceConfigSecure,
   REGIONS, MODELS, DEFAULT_COSYVOICE_CONFIG,
   loadGptSoVitsConfig, saveGptSoVitsConfig, DEFAULT_GPTSOVITS_CONFIG,
   getTtsProvider, setTtsProvider,
@@ -70,7 +70,12 @@ const ttsPreflightWarning = computed(() => {
 })
 
 onMounted(async () => {
-  cvConfig.value = { ...await loadCosyVoiceConfigSecure() }
+  try {
+    cvConfig.value = { ...await loadCosyVoiceConfigSecure() }
+  } catch (failure) {
+    cvConfig.value = { ...loadCosyVoiceConfig() }
+    cvSaveError.value = failure instanceof Error ? failure.message : String(failure)
+  }
   gsConfig.value = { ...loadGptSoVitsConfig() }
   cvForm.reset()
   gsForm.reset()

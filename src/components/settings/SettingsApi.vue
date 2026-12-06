@@ -5,7 +5,7 @@
 import { ref, onMounted, watch } from 'vue'
 import { useEditableForm } from '../../utils/editableForm'
 import { useI18n } from 'vue-i18n'
-import { loadConfigSecure, saveConfigSecure, DEFAULT_CONFIG, isConfigValid, testAIConnection } from '../../ai'
+import { loadConfig, loadConfigSecure, saveConfigSecure, DEFAULT_CONFIG, isConfigValid, testAIConnection } from '../../ai'
 import type { AIConfig } from '../../ai'
 import { emit } from '@tauri-apps/api/event'
 import { EVENT_AI_CONFIG_CHANGED } from '../../constants'
@@ -39,7 +39,12 @@ const PRESETS = [
 ]
 
 onMounted(async () => {
-  config.value = { ...await loadConfigSecure() }
+  try {
+    config.value = { ...await loadConfigSecure() }
+  } catch (failure) {
+    config.value = { ...loadConfig() }
+    error.value = failure instanceof Error ? failure.message : String(failure)
+  }
   form.reset()
 })
 

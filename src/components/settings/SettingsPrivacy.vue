@@ -17,9 +17,7 @@ import {
   STORAGE_SEARCH_CONFIG,
   STORAGE_SESSIONS,
 } from '../../constants'
-import { DEFAULT_CONFIG, saveConfigSecure } from '../../ai'
-import { DEFAULT_COSYVOICE_CONFIG, saveCosyVoiceConfigSecure } from '../../tts'
-import { DEFAULT_SEARCH_CONFIG, saveSearchConfigSecure } from '../../agent/tools/searchConfig'
+import { clearCredentialEntries, isCredentialTrackingKey } from '../../utils/secretStore'
 import { disableFilePersistence } from '../../utils/logger'
 
 const { t } = useI18n()
@@ -28,6 +26,7 @@ const status = ref('')
 const error = ref('')
 
 const EXCLUDED_BACKUP_KEYS = new Set([
+  'kisaki-master-key', // 已停用的本地密钥材料也属于敏感数据。
   STORAGE_AI_CONFIG,
   STORAGE_COSYVOICE_CONFIG,
   STORAGE_SEARCH_CONFIG,
@@ -39,7 +38,7 @@ function safeSettingsSnapshot(): string {
   const values: Record<string, string> = {}
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i)
-    if (!key || EXCLUDED_BACKUP_KEYS.has(key)) continue
+    if (!key || EXCLUDED_BACKUP_KEYS.has(key) || isCredentialTrackingKey(key)) continue
     const value = localStorage.getItem(key)
     if (value !== null) values[key] = value
   }
@@ -49,7 +48,7 @@ function safeSettingsSnapshot(): string {
 function applySafeSettings(raw: string) {
   const values = JSON.parse(raw) as Record<string, unknown>
   for (const [key, value] of Object.entries(values)) {
-    if (EXCLUDED_BACKUP_KEYS.has(key) || typeof value !== 'string') continue
+    if (EXCLUDED_BACKUP_KEYS.has(key) || isCredentialTrackingKey(key) || typeof value !== 'string') continue
     localStorage.setItem(key, value)
   }
 }
@@ -100,12 +99,8 @@ async function clearAllData() {
   status.value = ''
   try {
     disableFilePersistence()
+    await clearCredentialEntries()
     await invoke('reset_all_local_data')
-    await Promise.all([
-      saveConfigSecure({ ...DEFAULT_CONFIG, apiKey: '' }),
-      saveCosyVoiceConfigSecure({ ...DEFAULT_COSYVOICE_CONFIG, apiKey: '' }),
-      saveSearchConfigSecure({ ...DEFAULT_SEARCH_CONFIG, apiKey: '' }),
-    ])
     localStorage.clear()
     await relaunch()
   } catch (e) {
