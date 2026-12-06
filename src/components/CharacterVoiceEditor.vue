@@ -3,12 +3,11 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { SUPPORTED_LANGUAGES } from '../stores/language'
 import type { TtsProvider, VoiceInfo } from '../tts/types'
-import {
-  defaultCharacterVoiceEditorPorts,
-  type CharacterVoiceDraft,
-  type CharacterVoiceDraftField,
-  type CharacterVoiceEditorPorts,
-  type CharacterVoicePreviewRequest,
+import type {
+  CharacterVoiceDraft,
+  CharacterVoiceDraftField,
+  CharacterVoiceEditorPorts,
+  CharacterVoicePreviewRequest,
 } from '../application/character/characterVoiceEditor'
 
 const props = withDefaults(defineProps<{
@@ -17,11 +16,10 @@ const props = withDefaults(defineProps<{
   provider: TtsProvider
   characterId?: string
   previewText?: string
-  ports?: CharacterVoiceEditorPorts
+  ports: CharacterVoiceEditorPorts
 }>(), {
   characterId: 'new',
   previewText: 'こんにちは、元気ですか？',
-  ports: () => defaultCharacterVoiceEditorPorts,
 })
 
 const emit = defineEmits<{

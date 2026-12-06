@@ -1,6 +1,6 @@
 # Kisaki 架构地图
 
-盘点以 `859312a` 为基线，前端装配与依赖图已随 2026-12-06 首批迁移复核。领域词以 [CONTEXT.md](../../CONTEXT.md) 为准，设计取舍见 [ADR](../adr/README.md)，治理工作见 [进度与任务池](progress.md)。
+盘点以 `859312a` 为基线，模块依赖已按治理分支重新提取。领域词以 [CONTEXT.md](../../CONTEXT.md) 为准，设计取舍见 [ADR](../adr/README.md)，治理工作见 [进度与任务池](progress.md)。
 
 ## 运行入口与依赖方向
 
@@ -25,7 +25,7 @@ flowchart LR
   Tool["voice-upload-server"] --> Uploads["独立 Node 服务和本地上传目录"]
 ```
 
-基线从 `src` 的 198 个生产 TypeScript / Vue 模块提取静态导入、再导出、类型引用和可静态解析的动态导入。下表按第一层目录汇总边，组内引用省略。目录级双向边说明职责有交叉，文件级依赖图负责检测实际循环。
+从当前 `src` 的 199 个生产 TypeScript / Vue 模块提取静态导入、再导出、类型引用和可静态解析的动态导入。下表按第一层目录汇总边，组内引用省略。目录级双向边说明职责有交叉，文件级依赖图负责检测实际循环。
 
 | 入口或目录 | 直接依赖的本地模块组 |
 | --- | --- |
@@ -35,7 +35,7 @@ flowchart LR
 | `startup.ts` | `ai`、`character`、`passthrough`、`stores`、`tts`、`utils` |
 | `components` | `agent`、`ai`、`application`、`character`、`constants`、`contextInspector`、`domain`、`i18n`、`infrastructure`、`passthrough`、`stores`、`tts`、`utils` |
 | `stores` | `ai`、`application`、`character`、`constants`、`domain`、`utils` |
-| `infrastructure` | `agent`、`ai`、`application`、`character`、`constants`、`domain`、`i18n`、`stores` |
+| `infrastructure` | `agent`、`ai`、`application`、`character`、`constants`、`domain`、`i18n`、`stores`、`tts` |
 | `application` | `ai`、`domain`、`tts`、`utils` |
 | `agent` | `application`、`character`、`constants`、`domain`、`infrastructure`、`utils` |
 | `ai` | `application`、`constants`、`domain`、`infrastructure`、`utils` |
@@ -73,11 +73,21 @@ Rust 侧 `lib.rs` 注册命令、插件和窗口事件。下表列出生产模�
 | 工具批准与执行 | `ApprovalGateway`、`ToolExecutionCoordinator`、原生 `WorkspaceGrants` 和 `ExecutionRegistry` | UI 订阅待决批准，原生端校验授权和路径。文件回档使用检查点备份，原生执行输出通过事件 |
 | 请求、超时与流协议 | `RequestExecutor`、`RequestError`、`serverSentEvents` | AI、搜索、天气、CosyVoice 音色查询共享执行策略。浏览器 fetch 和 Rust 搜索转发支持各自传输约束 |
 | 密钥与配置 | `SecretBackedSettings`、`localSettingsStore`、`secretStoreGateway` | AI、CosyVoice 与搜索配置共享密钥存储与迁移流程。保留历史键名、系统密钥链和本地加密兜底 |
-| 语音合成与播放 | `TtsPlaybackOrchestrator`、`TtsEngine`、两个 provider 与多种 sink | CosyVoice、GPT-SoVITS 各自适配协议。原生 Channel 隔离流请求。WebView sink 按音频格式与角色能力选取 |
+| 语音合成与播放 | `TtsPlaybackOrchestrator`、`TtsEngine`、两个 provider 与多种 sink | CosyVoice、GPT-SoVITS 各自适配协议。角色管理页注入音色查询、试听、取消与文件选择端口，试听沿用共享播放通道。原生 Channel 隔离流请求。WebView sink 按音频格式与角色能力选取 |
 | 日志和诊断 | `shared/log-schema-v2.json`、前端 logger、原生 `log.rs` | 共享日志条目 v2 契约，生成 TypeScript 声明和跨端样本。WebView 和 Rust 各自接收运行时日志 |
 | 界面设计与偏好 | `styles/tokens.css`、`styles/ui.css`、`components/ui`、`i18n/locales` | Vue + Pinia + vue-i18n。视图保留窗口布局、焦点和局部表单状态。偏好持久化的偏离见任务池 |
 | 构建、发布与资产 | `.github/workflows/build.yml`、`scripts`、`characters/release-allowlist.json` | npm + Vite + TypeScript，Cargo + Tauri。CI 在 Windows、macOS、Linux 验证。tag 发布生成安装包、更新清单、校验和与角色包 |
 | 音色克隆上传服务 | `voice-upload-server/server.js` 与其独立页面 | Node HTTP 服务，本地上传文件与 HTTP 下载，供需要可访问 URL 的语音克隆流程。桌面程序入口及发布 CI 无调用 |
+
+## 自动验证
+
+| 规则 | 检查入口 |
+| --- | --- |
+| 前端生产模块无循环、组合根入口唯一、领域向内依赖、应用远离 UI 和具体角色及 TTS 实现 | `npm test -- src/architecture.boundaries.test.ts`，由 CI 的前端测试执行 |
+| 实时与恢复的模型正文、角色读写、工具权限存储键、会话成功保存后发布 | 对应模块的 Vitest 契约测试，随前端全量测试运行 |
+| 原生状态从组合根管理、目录定位与命令契约 | `cargo test --locked --all-targets --manifest-path src-tauri/Cargo.toml` |
+| 日志数据形状、TypeScript 类型和生产产物 | `npm run build`；此命令检查共享日志契约生成物，再执行 vue-tsc 和 Vite |
+| 版本、待发布角色与分发清单 | `npm run release:preflight -- v0.3.0` |
 
 ## 保留的兼容约束
 

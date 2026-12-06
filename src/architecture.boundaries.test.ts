@@ -367,7 +367,7 @@ describe('architecture boundaries', () => {
     expect(violations).toEqual([])
   })
 
-  it('keeps application services independent from UI, stores, infrastructure, and character adapters', () => {
+  it('keeps application services independent from UI, stores, and character and TTS implementations', () => {
     const adapterRoots = ['stores', 'components', 'infrastructure', 'presentation', 'character']
     const violations: string[] = []
     for (const file of sourceFiles(APPLICATION_ROOT)) {
@@ -375,7 +375,8 @@ describe('architecture boundaries', () => {
       for (const dependency of importsOf(sourceOf(file), file)) {
         const target = resolveProjectModule(file, dependency)
         const localPath = target ? relative(SOURCE_ROOT, target).replace(/\\/g, '/') : null
-        if (FRAMEWORK_IMPORT.test(dependency) || adapterRoots.some(root => isPathWithinRoot(localPath, root))) {
+        const concreteTts = isPathWithinRoot(localPath, 'tts') && localPath !== 'tts/types.ts'
+        if (concreteTts || FRAMEWORK_IMPORT.test(dependency) || adapterRoots.some(root => isPathWithinRoot(localPath, root))) {
           violations.push(`${relative(SOURCE_ROOT, file)} -> ${dependency}`)
         }
       }

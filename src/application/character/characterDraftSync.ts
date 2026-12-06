@@ -1,12 +1,12 @@
 import type { CharacterAppearanceEditIntent } from './characterAppearance'
 import type { CharacterSaveRequest, CharacterSaveResult } from './characterSaveWorkflow'
-import type { CharacterVoiceDraftField } from './characterVoiceEditor'
+import type { CharacterVoiceDraft, CharacterVoiceDraftField } from './characterVoiceEditor'
 import { buildCharacterJson, type CharacterEdits } from './characterJson'
-import type { CharacterData, CharacterImageData, Live2DConfig, RenderKind } from '../../domain/character/definition'
+import { CHARACTER_DEFINITION_VERSION, type CharacterData, type CharacterImageData, type Live2DConfig, type RenderKind } from '../../domain/character/definition'
 import { characterErrorReason } from './characterError'
 
 /** 草稿同步层对外暴露的完整只读投影。数组和 Live2D 配置均属于投影的一部分。 */
-export interface CharacterDraftProjection {
+export interface CharacterDraftProjection extends Readonly<CharacterVoiceDraft> {
   readonly id: string
   readonly name: string
   readonly description: string
@@ -18,13 +18,6 @@ export interface CharacterDraftProjection {
   readonly costumes: readonly string[]
   readonly images: readonly CharacterImageData[]
   readonly live2d?: Readonly<Live2DConfig>
-  readonly voice: string
-  readonly voiceModel: string
-  readonly voiceLanguage: string
-  readonly textLanguage: string
-  readonly gptsovitsRefAudio: string
-  readonly gptsovitsPromptText: string
-  readonly gptsovitsPromptLang: string
 }
 
 export interface CharacterDraftLoadInput {
@@ -80,7 +73,7 @@ interface InternalState {
   baseline: string
 }
 
-interface MutableDraft {
+interface MutableDraft extends CharacterVoiceDraft {
   id: string
   name: string
   description: string
@@ -92,13 +85,6 @@ interface MutableDraft {
   costumes: string[]
   images: CharacterImageData[]
   live2d?: Live2DConfig
-  voice: string
-  voiceModel: string
-  voiceLanguage: string
-  textLanguage: string
-  gptsovitsRefAudio: string
-  gptsovitsPromptText: string
-  gptsovitsPromptLang: string
 }
 
 function clone<T>(value: T): T {
@@ -127,7 +113,7 @@ function projectionFromData(data: CharacterData, prompt: string, render?: Render
     name: data.name || data.id,
     description: data.description ?? '',
     prompt,
-    version: data.version ?? 2,
+    version: data.version ?? CHARACTER_DEFINITION_VERSION,
     render: resolvedRender,
     poses: clone(data.poses ?? ['standing']),
     emotions: clone(data.emotions ?? ['idle']),

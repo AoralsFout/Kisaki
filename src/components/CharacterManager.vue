@@ -14,7 +14,7 @@ import { saveCharacter } from '../application/character/characterSaveWorkflow'
 import { createTauriCharacterPackPort } from '../infrastructure/character/tauriCharacterPackPort'
 import { createTauriCharacterManagerPorts } from '../infrastructure/character/tauriCharacterManagerPorts'
 import type { CharacterManagerPorts } from '../application/character/characterManagerPorts'
-import { defaultCharacterVoiceEditorPorts } from '../application/character/characterVoiceEditor'
+import type { CharacterVoiceDraftField } from '../application/character/characterVoiceEditor'
 import CharacterList from './CharacterList.vue'
 import CharacterCreateForm from './CharacterCreateForm.vue'
 import CharacterAppearanceEditor from './CharacterAppearanceEditor.vue'
@@ -70,10 +70,6 @@ const draft = computed(() => { void draftTick.value; return draftSync.projection
 const appearanceDraft = computed(() => draft.value
   ? { images: draft.value.images, poses: draft.value.poses, costumes: draft.value.costumes, live2d: draft.value.live2d }
   : { images: [], poses: [], costumes: [], live2d: undefined })
-const voiceDraft = computed(() => draft.value ?? {
-  voice: '', voiceModel: '', voiceLanguage: 'ja-JP', textLanguage: 'zh-CN',
-  gptsovitsRefAudio: '', gptsovitsPromptText: '', gptsovitsPromptLang: 'ja-JP',
-})
 const dirty = computed(() => { void draftTick.value; return draftSync.dirty })
 const saving = computed(() => draftSync.saving)
 const editablePage = { get dirty() { return draftSync.dirty }, get saving() { return draftSync.saving }, save: savePage }
@@ -171,7 +167,7 @@ async function deleteCurrentCharacter() {
 }
 function editDraft(command: () => boolean) { command(); draftTick.value++ }
 function handleAppearanceEdit(intent: Parameters<typeof draftSync.applyAppearance>[0]) { editDraft(() => draftSync.applyAppearance(intent)) }
-function handleVoiceChange(field: 'voice' | 'voiceModel' | 'voiceLanguage' | 'textLanguage' | 'gptsovitsRefAudio' | 'gptsovitsPromptText' | 'gptsovitsPromptLang', value: string) { editDraft(() => draftSync.setVoice(field, value)) }
+function handleVoiceChange(field: CharacterVoiceDraftField, value: string) { editDraft(() => draftSync.setVoice(field, value)) }
 function handleNameInput(value: string) { editDraft(() => draftSync.setName(value)) }
 function handleDescriptionInput(value: string) { editDraft(() => draftSync.setDescription(value)) }
 function handlePromptInput(value: string) { editDraft(() => draftSync.setPrompt(value)) }
@@ -210,7 +206,7 @@ async function exportPack() {
           <section class="mgr-section"><h3 class="mgr-label"><i class="fas fa-id-badge"></i> {{ t('character.mgr.groupBasic') }}</h3><div class="form-group"><label class="lang-label">{{ t('character.mgr.descLabel') }}</label><input :value="draft?.description" class="form-input" :placeholder="t('character.mgr.descPlaceholder')" @input="handleDescriptionInput(($event.target as HTMLInputElement).value)" /></div><p class="mgr-desc"><i class="fas fa-fingerprint"></i> ID: {{ editingId }}</p></section>
           <section class="mgr-section"><h3 class="mgr-label"><i class="fas fa-pencil"></i> {{ t('character.mgr.groupPersona') }}</h3><textarea :value="draft?.prompt" class="mgr-textarea" rows="8" @input="handlePromptInput(($event.target as HTMLTextAreaElement).value)"></textarea></section>
           <section class="mgr-section"><h3 class="mgr-label"><i class="fas fa-images"></i> {{ t('character.mgr.groupAppearance') }}</h3><CharacterAppearanceEditor v-if="draft" :character-id="editingId" :render="draft.render" :draft="appearanceDraft" :manifest="live2dManifest" :manifest-error="live2dManifestError" :file-port="ports.appearanceFiles" :bust-image-cache="ports.bustImageCache" :image-url="charStore.getImageUrl" :pick-live2d-model="pickModelFolder" :live2d-port="ports.live2d" :load-live2d-manifest="model => ports.loadLive2dManifest(editingId, { live2d: { ...(draft?.live2d ?? { model }), model } })" preview-target="#character-illustration-preview" @edit="handleAppearanceEdit" @live2d-manifest-loaded="live2dManifest = $event; live2dManifestError = ''" @file-operation-error="saveError = $event" /></section>
-          <section class="mgr-section"><h3 class="mgr-label"><i class="fas fa-microphone"></i> {{ t('character.mgr.groupVoice') }}</h3><CharacterVoiceEditor v-if="draft" :draft="voiceDraft" :provider="ttsProvider" :character-id="editingId" :ports="defaultCharacterVoiceEditorPorts" @change="handleVoiceChange" @provider-change="ttsProvider = $event" /></section>
+          <section class="mgr-section"><h3 class="mgr-label"><i class="fas fa-microphone"></i> {{ t('character.mgr.groupVoice') }}</h3><CharacterVoiceEditor v-if="draft" :draft="draft" :provider="ttsProvider" :character-id="editingId" :ports="ports.voiceEditor" @change="handleVoiceChange" @provider-change="ttsProvider = $event" /></section>
         </div>
       </div>
       <div v-if="draft?.render === 'illustration'" id="character-illustration-preview"

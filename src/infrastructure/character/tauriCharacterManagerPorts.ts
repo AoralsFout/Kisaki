@@ -5,6 +5,34 @@ import { bustImageCache, initCharacterDataDir } from '../../character/loader'
 import { loadLive2DCatalog } from '../../character/live2d/manifest'
 import { createTauriCharacterFilePort, type CharacterInvoke } from './tauriCharacterFilePort'
 import type { CharacterManagerPorts } from '../../application/character/characterManagerPorts'
+import type { CharacterVoiceEditorPorts } from '../../application/character/characterVoiceEditor'
+import { fetchVoiceList } from '../../tts/api'
+import { loadCosyVoiceConfigSecure, isCosyVoiceConfigValid } from '../../tts/config'
+import { ttsPlaybackOrchestrator } from '../../tts/orchestrator'
+
+const voiceEditorPorts: CharacterVoiceEditorPorts = {
+  async loadVoices() {
+    const config = await loadCosyVoiceConfigSecure()
+    if (!isCosyVoiceConfigValid(config)) throw new Error('请先配置 CosyVoice API Key')
+    return fetchVoiceList({ apiKey: config.apiKey })
+  },
+  preview(request) {
+    return ttsPlaybackOrchestrator.play({
+      requestId: request.requestId,
+      text: request.text,
+      voiceId: request.voiceId,
+      voiceLanguage: request.voiceLanguage,
+      deduplicate: false,
+    })
+  },
+  cancelPreview(reason = 'preview-cancelled', resetDedupe = true) {
+    ttsPlaybackOrchestrator.cancel(reason, resetDedupe)
+  },
+  async pickReferenceAudio() {
+    const selected = await tauriOpen({ directory: false, multiple: false })
+    return typeof selected === 'string' ? selected : null
+  },
+}
 
 /** 角色管理组合根所需的 Tauri 协议适配；业务编排不依赖 invoke。 */
 export type TauriCharacterManagerPorts = CharacterManagerPorts
@@ -20,6 +48,7 @@ export function createTauriCharacterManagerPorts(
       writeDefinition: files.writeDefinition,
     },
     appearanceFiles: files,
+    voiceEditor: voiceEditorPorts,
     initializeDataDir: initCharacterDataDir,
     bustImageCache,
     loadLive2dManifest: loadLive2DCatalog,
@@ -43,5 +72,3 @@ export function createTauriCharacterManagerPorts(
     },
   }
 }
-
-export const tauriCharacterManagerPorts = createTauriCharacterManagerPorts()
