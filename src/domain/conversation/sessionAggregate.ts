@@ -445,6 +445,13 @@ export class SessionAggregate {
     }
   }
 
+  countSummarizedRounds(): number {
+    const summarized = new Set(this.state.contextState.summarizedEventIds)
+    return this.state.timeline.filter(event => (
+      event.type === 'user-message-accepted' && summarized.has(event.eventId)
+    )).length
+  }
+
   projectTranscript(): UiTranscriptMessage[] {
     const messages: UiTranscriptMessage[] = []
     const assistantIndexes = new Map<string, number>()

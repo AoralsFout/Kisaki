@@ -18,6 +18,8 @@ vi.mock('../../ai/client', async original => ({
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }))
 
 import { composeApplication } from '../../compositionRoot'
+
+vi.mock('../../infrastructure/tauriEnvironment', () => ({ isTauriWebView: () => true }))
 import { useChatStore } from '../chat'
 import { useSessionStore } from '../session'
 

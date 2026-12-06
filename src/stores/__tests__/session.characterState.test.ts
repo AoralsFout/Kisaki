@@ -22,6 +22,8 @@ vi.mock('../../character/loader', () => ({
 }))
 
 import { composeApplication } from '../../compositionRoot'
+
+vi.mock('../../infrastructure/tauriEnvironment', () => ({ isTauriWebView: () => true }))
 import { listCharacterSummaries, loadCharacterJson } from '../../character/loader'
 import { useCharacterStore } from '../character'
 import { useCharacterController } from '../../character/controller'

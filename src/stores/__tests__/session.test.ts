@@ -9,6 +9,8 @@ vi.mock('@tauri-apps/api/core', () => ({
 }))
 
 import { composeApplication } from '../../compositionRoot'
+
+vi.mock('../../infrastructure/tauriEnvironment', () => ({ isTauriWebView: () => true }))
 import { useChatStore } from '../chat'
 import { useSessionStore } from '../session'
 
@@ -179,10 +181,11 @@ describe('SessionStore v2 projection facade', () => {
     })
     const store = useSessionStore()
 
-    await store.init()
+    await expect(store.init()).rejects.toThrow('Unsupported session document schema')
 
     expect(store.persistError).toBe(true)
-    expect(store.sessionList).toHaveLength(1)
+    expect(store.ready).toBe(false)
+    expect(store.sessionList).toHaveLength(0)
     expect(invokeMock).not.toHaveBeenCalledWith('sessions_v2_save', expect.anything())
   })
 })

@@ -15,9 +15,13 @@ import { composeApplication, composeConversationAssembly, type ConversationAssem
 import { useChatStore } from './stores/chat'
 import { useSessionStore } from './stores/session'
 
-const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }))
+const { invokeMock, isTauriWebView } = vi.hoisted(() => ({
+  invokeMock: vi.fn(),
+  isTauriWebView: vi.fn(() => true),
+}))
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }))
+vi.mock('./infrastructure/tauriEnvironment', () => ({ isTauriWebView }))
 
 /** 11 个端口的名字，与 ConversationSessionPorts 的键一一对应。 */
 const PORT_NAMES: readonly (keyof ConversationSessionPorts)[] = [
@@ -64,6 +68,33 @@ describe('组合根装配', () => {
       return Promise.resolve()
     })
     assembly = await composeApplication(pinia)
+  })
+
+  it('桌面读取失败后保留文件，用户重试才重新读取', async () => {
+    const store = useSessionStore(pinia)
+    invokeMock.mockRejectedValueOnce(new Error('无法读取会话'))
+
+    await expect(store.init()).rejects.toThrow('无法读取会话')
+    expect(store.ready).toBe(false)
+    expect(store.persistError).toBe(true)
+    expect(invokeMock.mock.calls.filter(([command]) => command.startsWith('sessions_v2_')))
+      .toEqual([['sessions_v2_load']])
+
+    await store.init()
+    expect(store.ready).toBe(true)
+    expect(store.persistError).toBe(false)
+    expect(invokeMock).toHaveBeenCalledWith('sessions_v2_save', expect.anything())
+  })
+
+  it('仅浏览器预览直接使用内存会话', async () => {
+    isTauriWebView.mockReturnValueOnce(false)
+    const store = useSessionStore(pinia)
+
+    await store.init()
+
+    expect(store.ready).toBe(true)
+    expect(store.currentSessionId).toBeTruthy()
+    expect(invokeMock.mock.calls.some(([command]) => command.startsWith('sessions_v2_'))).toBe(false)
   })
 
   it('装配出 11 个端口的对话回合，缺一不可', () => {

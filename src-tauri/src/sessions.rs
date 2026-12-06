@@ -19,26 +19,34 @@ pub(crate) fn sessions_v2_load(
 
 #[tauri::command]
 pub(crate) fn sessions_v2_save(
+    window: tauri::WebviewWindow,
     paths: tauri::State<'_, Arc<AppPaths>>,
     data: String,
 ) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("只有主窗口可以保存会话".to_string());
+    }
     save(&paths, &data)
 }
 
 #[tauri::command]
-pub(crate) fn sessions_v2_clear(paths: tauri::State<'_, Arc<AppPaths>>) -> Result<(), String> {
+pub(crate) fn sessions_v2_clear(
+    window: tauri::WebviewWindow,
+    paths: tauri::State<'_, Arc<AppPaths>>,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("只有主窗口可以清除会话".to_string());
+    }
     clear(&paths)
 }
 
 /// 读取 v2 会话领域模型文件；不尝试解析或迁移旧 sessions.json。
 pub(crate) fn load(paths: &AppPaths) -> Result<Option<String>, String> {
-    let p = paths.sessions_v2_file();
-    if !p.exists() {
-        return Ok(None);
+    match fs::read_to_string(paths.sessions_v2_file()) {
+        Ok(data) => Ok(Some(data)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("读取 v2 会话文件失败: {error}")),
     }
-    fs::read_to_string(&p)
-        .map(Some)
-        .map_err(|e| format!("读取 v2 会话文件失败: {}", e))
 }
 
 /// 原子保存 v2 会话领域模型文件。schema 校验由领域适配器负责。

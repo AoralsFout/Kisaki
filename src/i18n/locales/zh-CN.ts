@@ -297,7 +297,7 @@ export default {
 
     context: {
       title: '会话上下文',
-      desc: '查看会话中保存的消息、系统指令、工具定义与上下文预算快照。',
+      desc: '查看从已保存的会话恢复的消息、工具调用和滚动摘要。',
       sessionLabel: '查看会话',
       followCurrent: '回到当前会话',
       justNow: '刚刚更新',
@@ -539,6 +539,7 @@ export default {
     rename: '重命名',
     delete: '删除',
     closeAria: '关闭',
+    loadFailed: '无法读取已保存的会话，请重试。',
     storageFullWarning: '本地存储空间不足，对话历史可能无法保存。请删除一些旧会话后再试。',
   },
 

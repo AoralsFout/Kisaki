@@ -2,33 +2,18 @@
 /**
  * 会话上下文检查器
  *
- * 默认显示打开设置窗口时读取的当前会话；选择其它会话只改变检查目标。
- * 页面展示明确的静态快照，只有用户手动刷新时才重新读取持久化会话数据。
+ * 打开和手动刷新时都从磁盘读取 v2 文档，选择其它会话只改变检查目标。
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useChatStore } from '../../stores/chat'
-import { useSessionStore } from '../../stores/session'
-import { useCharacterStore } from '../../stores/character'
-import { initCharacterDataDir } from '../../character/loader'
-import { resolveDisplayLanguage } from '../../stores/language'
-import {
-  attachCurrentSession,
-  inspectSavedSession,
-  type ContextInspectionSnapshot,
-  type ContextSessionInspection,
-} from '../../contextInspector'
+import { inspectSavedDocument, type ContextInspectionSnapshot, type ContextSessionInspection } from '../../contextInspector'
+import { loadSavedSessionDocument } from '../../infrastructure/session/tauriSessionRepository'
+import { isTauriWebView } from '../../infrastructure/tauriEnvironment'
 import type { ContextInspectionMessage } from '../../ai'
-import type { ToolDefinition } from '../../domain/tools/contracts'
-import { DEFAULT_VOICE_LANGUAGE } from '../../constants'
 
 const { t, locale } = useI18n()
-const chat = useChatStore()
-const sessionStore = useSessionStore()
-const charStore = useCharacterStore()
-
-type FilterKey = 'all' | 'system' | 'user' | 'assistant' | 'tool' | 'definition' | 'meta'
-type ItemKind = 'message' | 'definition' | 'meta'
+type FilterKey = 'all' | 'system' | 'user' | 'assistant' | 'tool' | 'meta'
+type ItemKind = 'message' | 'meta'
 
 interface ContextListItem {
   id: string
@@ -45,24 +30,15 @@ const snapshot = ref<ContextInspectionSnapshot | null>(null)
 const selectedSessionId = ref('')
 const followsCurrent = ref(true)
 const refreshing = ref(false)
+const readFailed = ref(false)
 const query = ref('')
 const activeFilter = ref<FilterKey>('all')
 const selectedItemId = ref('')
 const copied = ref(false)
 const drawerClose = ref<HTMLButtonElement | null>(null)
 const now = ref(Date.now())
-let storesInitialized = false
 let clockTimer: ReturnType<typeof setInterval> | null = null
 let lastTrigger: HTMLElement | null = null
-
-function captureLocalSnapshot(): ContextInspectionSnapshot {
-  const currentId = sessionStore.currentSessionId
-  const current = chat.inspectContext()
-  const sessions = sessionStore.sessionList.map(session => session.id === currentId
-    ? attachCurrentSession(current, { ...session, messages: chat.messages })
-    : inspectSavedSession(session, current))
-  return { capturedAt: Date.now(), currentSessionId: currentId, sessions }
-}
 
 const sessions = computed(() => snapshot.value?.sessions ?? [])
 const selectedSession = computed<ContextSessionInspection | null>(() =>
@@ -89,39 +65,22 @@ function followCurrentSession() {
   selectedSessionId.value = snapshot.value?.currentSessionId ?? ''
 }
 
-async function initializeContextStores() {
-  await initCharacterDataDir().catch(() => { /* 浏览器预览环境无原生目录 */ })
-  if (!storesInitialized) {
-    chat.init()
-    storesInitialized = true
-  }
-  await sessionStore.init()
-  if (!charStore.data) await charStore.init(sessionStore.currentSession?.characterId)
-  if (charStore.prompt) {
-    chat.setSystemPrompt(
-      charStore.prompt,
-      charStore.data?.voiceLanguage || DEFAULT_VOICE_LANGUAGE,
-      resolveDisplayLanguage(charStore.data?.textLanguage),
-      charStore.render,
-    )
-  }
-}
-
 async function refreshSnapshot() {
   if (refreshing.value) return
   refreshing.value = true
+  readFailed.value = false
   try {
-    await initializeContextStores()
-    snapshot.value = captureLocalSnapshot()
+    snapshot.value = inspectSavedDocument(isTauriWebView() ? await loadSavedSessionDocument() : null)
     now.value = Date.now()
+  } catch {
+    readFailed.value = true
   } finally {
     refreshing.value = false
   }
 }
 
-onMounted(async () => {
-  await initializeContextStores()
-  snapshot.value = captureLocalSnapshot()
+onMounted(() => {
+  void refreshSnapshot()
   clockTimer = setInterval(() => { now.value = Date.now() }, 1000)
   window.addEventListener('keydown', onWindowKeydown)
 })
@@ -183,43 +142,15 @@ function buildItems(session: ContextSessionInspection): ContextListItem[] {
   const metadata: ContextListItem[] = [
     {
       id: 'meta-request', kind: 'meta', role: 'meta',
-      title: t('settings.context.meta.request'),
-      subtitle: session.model || t('settings.context.notConfigured'),
-      summary: compact([session.endpoint, session.persona?.render, session.persona?.voiceLang, session.persona?.displayLang]
-        .filter(Boolean).join(' · ')),
+      title: t('settings.context.sessionLabel'),
+      subtitle: session.sessionName,
+      summary: formatDate(session.sessionUpdatedAt),
       raw: {
-        model: session.model || null,
-        endpoint: session.endpoint || null,
-        persona: session.persona,
+        sessionId: session.sessionId,
         characterId: session.characterId || null,
-        workspaceRoot: session.workspaceRoot || null,
-        maxRounds: session.maxRounds || null,
-        turnReminderApplied: session.hasTurnReminder,
         dataSource: session.source,
         capturedAt: new Date(session.capturedAt).toISOString(),
       },
-    },
-    {
-      id: 'meta-budget', kind: 'meta', role: 'meta',
-      title: t('settings.context.meta.budget'),
-      subtitle: `${formatNumber(session.stats.estimatedTokens)} / ${formatNumber(session.stats.maxContextTokens)} tokens`,
-      summary: t('settings.context.meta.budgetSummary', {
-        messages: session.stats.messageCount,
-        tools: session.toolDefinitions.length,
-        summarized: session.stats.summarizedRounds,
-      }),
-      raw: session.stats,
-    },
-    {
-      id: 'meta-runtime', kind: 'meta', role: 'meta',
-      title: t('settings.context.meta.runtime'),
-      subtitle: session.runtime.processing
-        ? t('settings.context.runtime.processing')
-        : t('settings.context.runtime.idle'),
-      summary: session.runtime.pendingConfirmation
-        ? t('settings.context.runtime.pending', { name: session.runtime.pendingConfirmation.toolName })
-        : t('settings.context.runtime.activityCount', { n: session.runtime.activities.length }),
-      raw: session.runtime,
     },
   ]
 
@@ -234,16 +165,7 @@ function buildItems(session: ContextSessionInspection): ContextListItem[] {
     raw: message,
   }))
 
-  const definitions: ContextListItem[] = session.toolDefinitions.map((definition: ToolDefinition, index) => ({
-    id: `definition-${definition.function.name}-${index}`,
-    kind: 'definition',
-    role: 'definition',
-    title: definition.function.name,
-    subtitle: t('settings.context.roles.definition'),
-    summary: compact(definition.function.description || ''),
-    raw: definition,
-  }))
-  return [...metadata, ...messages, ...definitions]
+  return [...metadata, ...messages]
 }
 
 const allItems = computed(() => selectedSession.value ? buildItems(selectedSession.value) : [])
@@ -265,7 +187,6 @@ const filters: Array<{ key: FilterKey; icon: string }> = [
   { key: 'user', icon: 'fa-user' },
   { key: 'assistant', icon: 'fa-wand-magic-sparkles' },
   { key: 'tool', icon: 'fa-terminal' },
-  { key: 'definition', icon: 'fa-puzzle-piece' },
   { key: 'meta', icon: 'fa-circle-info' },
 ]
 
@@ -302,7 +223,7 @@ async function copyDetail() {
         <h2 class="section-title"><i class="fas fa-layer-group"></i> {{ t('settings.context.title') }}</h2>
         <p class="section-desc">{{ t('settings.context.desc') }}</p>
       </div>
-      <div class="snapshot-status" aria-live="polite">
+      <div v-if="snapshot" class="snapshot-status" aria-live="polite">
         <i class="fas fa-camera"></i>
         <span>{{ t('settings.context.nonRealtime') }}</span>
         <span class="status-age">· {{ updateAge }}</span>
@@ -327,6 +248,8 @@ async function copyDetail() {
       </button>
     </div>
 
+    <p v-if="readFailed" class="snapshot-note" role="alert">{{ t('session.loadFailed') }}</p>
+
     <template v-if="selectedSession">
       <div class="snapshot-note non-live-note" role="note">
         <i class="fas fa-circle-info"></i>
@@ -336,17 +259,11 @@ async function copyDetail() {
       <div class="budget-card">
         <div class="budget-primary">
           <span class="budget-value">{{ formatNumber(selectedSession.stats.estimatedTokens) }}</span>
-          <span class="budget-unit">/ {{ formatNumber(selectedSession.stats.maxContextTokens) }} tokens</span>
-        </div>
-        <div class="budget-meter" role="progressbar" :aria-valuenow="Math.round(selectedSession.stats.utilization * 100)"
-          aria-valuemin="0" aria-valuemax="100">
-          <span :style="{ width: `${Math.min(100, selectedSession.stats.utilization * 100)}%` }"></span>
+          <span class="budget-unit">tokens</span>
         </div>
         <div class="budget-facts">
           <span><strong>{{ selectedSession.stats.messageCount }}</strong> {{ t('settings.context.metrics.messages') }}</span>
-          <span><strong>{{ selectedSession.toolDefinitions.length }}</strong> {{ t('settings.context.metrics.tools') }}</span>
           <span><strong>{{ selectedSession.stats.summarizedRounds }}</strong> {{ t('settings.context.metrics.summaries') }}</span>
-          <span><strong>{{ selectedSession.stats.prunedMessages }}</strong> {{ t('settings.context.metrics.pruned') }}</span>
         </div>
       </div>
 
@@ -392,7 +309,7 @@ async function copyDetail() {
       </div>
     </template>
 
-    <div v-else class="empty-list page-empty">
+    <div v-else-if="snapshot && !readFailed" class="empty-list page-empty">
       <i class="fas fa-comments"></i>
       <span>{{ t('settings.context.noSessions') }}</span>
     </div>
@@ -452,8 +369,6 @@ async function copyDetail() {
 .budget-primary { display: flex; align-items: baseline; gap: 5px; }
 .budget-value { color: var(--c-text-bright); font: 700 21px/1 var(--font-mono); letter-spacing: -.7px; }
 .budget-unit { color: var(--c-text-muted); font: 11px var(--font-mono); }
-.budget-meter { height: 3px; margin: 8px 0; overflow: hidden; border-radius: var(--radius-pill); background: var(--c-border); }
-.budget-meter span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #4a7aff, #8b7dff); transition: width .25s ease; }
 .budget-facts { display: flex; flex-wrap: wrap; gap: 5px 16px; color: var(--c-text-muted); font-size: 11px; }
 .budget-facts strong { color: var(--c-text); font-family: var(--font-mono); }
 .snapshot-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 7px; padding: 7px 10px; border: 1px solid rgba(255,167,38,.2); border-radius: var(--radius-control); color: #e4b762; background: rgba(255,167,38,.06); font-size: 11px; line-height: 1.45; }
@@ -477,7 +392,6 @@ async function copyDetail() {
 .context-row.role-user { --role-color: #68a2ff; }
 .context-row.role-assistant { --role-color: #62d79a; }
 .context-row.role-tool { --role-color: #efb35f; }
-.context-row.role-definition { --role-color: #de7cba; }
 .context-row.role-meta { --role-color: #8490aa; }
 .track { align-self: stretch; position: relative; width: 18px; flex: 0 0 18px; }
 .track::before { content: ''; position: absolute; height: calc(100% + 16px); top: -8px; bottom: -8px; left: 50%; width: 1px; transform: translateX(-50%); background: color-mix(in srgb, var(--role-color) 35%, var(--c-border)); }

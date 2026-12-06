@@ -4,6 +4,7 @@
  */
 import type { Pinia } from 'pinia'
 import { createLogger } from './utils/logger'
+import { isTauriWebView } from './infrastructure/tauriEnvironment'
 import type { ApprovalGateway } from './application/tools/approvalGateway'
 import type {
   ConversationSession,
@@ -133,13 +134,7 @@ export async function composeConversationAssembly(
   return { ports, session: new ConversationSession(ports), context, approvalGateway }
 }
 
-/**
- * 装配会话服务：真机 Tauri 仓储优先，不可用时降级为易失的内存仓储。
- *
- * 适配器选择声明在组合根，SessionStore 只消费结果 —— 它不再知道有几种仓储实现。
- * 降级与否要等 initialize() 真正读过文件才知道（浏览器预览没有 Tauri 命令通道、
- * v2 文件损坏都在这时暴露），因此这里保留与迁移前逐字相同的 try/catch 顺序。
- */
+/** 桌面窗口使用持久化仓储，浏览器开发预览可以启动易失会话。 */
 export async function assembleSessionService(inputs: SessionServiceInputs): Promise<SessionServiceAssembly> {
   const [
     { SessionApplicationService },
@@ -150,27 +145,10 @@ export async function assembleSessionService(inputs: SessionServiceInputs): Prom
     import('./infrastructure/session/tauriSessionRepository'),
     import('./infrastructure/session/memorySessionRepository'),
   ])
-
-  const service = new SessionApplicationService({
-    repository: new TauriSessionRepository(),
-    now: inputs.now,
-    nextId: inputs.nextId,
-  })
-  try {
-    await service.initialize('新对话')
-    return { service, degraded: false }
-  } catch (error) {
-    // 浏览器预览没有 Tauri 命令通道。此处保留易失的 v2 文档；
-    // 绝不读取或改写旧版会话格式。
-    log.warn('session.persistence_unavailable', '会话文件接口不可用，使用内存会话', error)
-    const fallback = new SessionApplicationService({
-      repository: new MemorySessionRepository(),
-      now: inputs.now,
-      nextId: inputs.nextId,
-    })
-    await fallback.initialize('新对话')
-    return { service: fallback, degraded: true }
-  }
+  const repository = isTauriWebView() ? new TauriSessionRepository() : new MemorySessionRepository()
+  const service = new SessionApplicationService({ repository, now: inputs.now, nextId: inputs.nextId })
+  await service.initialize('新对话')
+  return { service }
 }
 
 /** 同一 Pinia 的并发调用等待同一份装配。 */

@@ -294,7 +294,7 @@ export default {
 
     context: {
       title: '工作階段上下文',
-      desc: '查看工作階段中儲存的訊息、系統指令、工具定義與上下文預算快照。',
+      desc: '查看從已儲存的會話恢復的訊息、工具呼叫與滾動摘要。',
       sessionLabel: '查看工作階段',
       followCurrent: '回到目前工作階段',
       justNow: '剛剛更新',
@@ -536,6 +536,7 @@ export default {
     rename: '重新命名',
     delete: '刪除',
     closeAria: '關閉',
+    loadFailed: '無法讀取已儲存的會話，請重試。',
     storageFullWarning: '本機儲存空間不足，對話歷史可能無法儲存。請刪除部分舊對話後再試。',
   },
 

@@ -7,8 +7,9 @@
 import { estimateChatMessageTokens } from './ai'
 import type { ContextInspectionMessage, ContextStats } from './ai'
 import type { ToolDefinition } from './domain/tools/contracts'
-import type { ChatMessage, CurrentContextInspection } from './stores/chat'
-import type { ModelContextMessage } from './domain/conversation/events'
+import type { CurrentContextInspection } from './stores/chat'
+import type { ModelContextMessage, SessionDocument } from './domain/conversation/events'
+import { SessionAggregate } from './domain/conversation/sessionAggregate'
 import { buildRollingSummaryMessages } from './ai/prompts'
 import { redactEmbeddedImageDataUrl } from './ai/imageInspection'
 
@@ -34,7 +35,7 @@ export interface ContextInspectionSnapshot {
 export interface SavedSessionInput {
   id: string
   name: string
-  messages: ChatMessage[]
+  messages: readonly unknown[]
   /** 必须来自会话时间线的模型投影；UI transcript 与协议快照都不是历史来源。 */
   modelHistory: readonly ModelContextMessage[]
   summarizedRounds?: number
@@ -150,20 +151,26 @@ export function inspectSavedSession(
   }
 }
 
-/** 为当前会话补齐会话元数据。 */
-export function attachCurrentSession(
-  current: CurrentContextInspection,
-  session: SavedSessionInput,
-): ContextSessionInspection {
-  return {
-    ...current,
-    sessionId: session.id,
-    sessionName: session.name,
-    source: 'current',
-    isCurrent: true,
-    sessionUpdatedAt: session.updatedAt,
-    uiMessageCount: session.messages.length,
-    characterId: session.characterId || '',
-    workspaceRoot: session.workspaceRoot || '',
-  }
+/** 从一次已保存的文档读取构造检查器快照。 */
+export function inspectSavedDocument(document: SessionDocument | null): ContextInspectionSnapshot {
+  const capturedAt = Date.now()
+  const currentSessionId = document?.currentSessionId ?? ''
+  const snapshots = [...document?.sessions ?? []].sort((left, right) => right.updatedAt - left.updatedAt)
+  const sessions = snapshots.map(snapshot => {
+    const aggregate = SessionAggregate.restore(snapshot)
+    return {
+      ...inspectSavedSession({
+        id: snapshot.id,
+        name: snapshot.title,
+        messages: aggregate.projectTranscript(),
+        characterId: snapshot.characterId ?? undefined,
+        modelHistory: aggregate.projectModelContext(),
+        summarizedRounds: aggregate.countSummarizedRounds(),
+        updatedAt: snapshot.updatedAt,
+      }),
+      isCurrent: snapshot.id === currentSessionId,
+      capturedAt,
+    }
+  })
+  return { capturedAt, currentSessionId, sessions }
 }

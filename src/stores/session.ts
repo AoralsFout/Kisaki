@@ -63,13 +63,6 @@ export function setSessionServiceFactory(factory: SessionServiceFactory | null):
   createSessionService = factory
 }
 
-function summarizedRounds(snapshot: ConversationSessionSnapshot): number {
-  const summarized = new Set(snapshot.contextState.summarizedEventIds)
-  return snapshot.timeline.filter(event => (
-    event.type === 'user-message-accepted' && summarized.has(event.eventId)
-  )).length
-}
-
 function toView(snapshot: ConversationSessionSnapshot, workspaceRoot: string | null): Session {
   const aggregate = SessionAggregate.restore(snapshot)
   const messages: ChatMessage[] = aggregate.projectTranscript().map(message => ({
@@ -86,7 +79,7 @@ function toView(snapshot: ConversationSessionSnapshot, workspaceRoot: string | n
     name: snapshot.title,
     messages,
     modelHistory: aggregate.projectModelContext(),
-    summarizedRounds: summarizedRounds(snapshot),
+    summarizedRounds: aggregate.countSummarizedRounds(),
     characterId: snapshot.characterId ?? undefined,
     characterLocked: snapshot.characterLocked,
     character: snapshot.character,
@@ -149,7 +142,6 @@ export const useSessionStore = defineStore('session', () => {
     if (!createSessionService) throw new Error('SessionStore 缺少会话服务装配：组合根未注入')
     const assembly = await createSessionService({ now: Date.now, nextId })
     service = assembly.service
-    persistError.value = assembly.degraded
   }
 
   async function resolveWorkspace(snapshot: ConversationSessionSnapshot): Promise<void> {
@@ -277,13 +269,21 @@ export const useSessionStore = defineStore('session', () => {
     initializing = (async () => {
       await initializeService()
       const document = requireService().snapshot()
-      await Promise.all(document.sessions.map(resolveWorkspace))
+      const resolutions = await Promise.allSettled(document.sessions.map(resolveWorkspace))
+      const failure = resolutions.find(result => result.status === 'rejected')
+      if (failure) throw failure.reason
       refreshProjection()
       loadCurrentChat()
       if (currentSession.value) await restoreCharacter(currentSession.value)
       ready.value = true
+      persistError.value = false
       log.info('session.initialized', 'v2 会话已初始化', { session_count: sessions.value.length })
-    })().finally(() => { initializing = null })
+    })().catch(error => {
+      service = null
+      persistError.value = true
+      log.error('session.load_failed', '会话读取失败', error)
+      throw error
+    }).finally(() => { initializing = null })
     return initializing
   }
 

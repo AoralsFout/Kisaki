@@ -294,7 +294,7 @@ export default {
 
     context: {
       title: 'Session context',
-      desc: 'View a snapshot of saved messages, system instructions, tool definitions, and context budget.',
+      desc: 'Inspect saved messages, tool calls, and summaries.',
       sessionLabel: 'View session',
       followCurrent: 'Return to current session',
       justNow: 'Updated just now',
@@ -536,6 +536,7 @@ export default {
     rename: 'Rename',
     delete: 'Delete',
     closeAria: 'Close',
+    loadFailed: 'Could not load saved sessions. Please try again.',
     storageFullWarning: 'Local storage is full; chat history may not be saved. Try deleting some old sessions.',
   },
 

@@ -27,6 +27,18 @@ const emit = defineEmits<{
 }>()
 
 const sessionStore = useSessionStore()
+const retryingLoad = ref(false)
+
+async function retryLoad() {
+  retryingLoad.value = true
+  try {
+    await sessionStore.init()
+  } catch {
+    // 会话 Store 保留读取错误，重试按钮仍可用。
+  } finally {
+    retryingLoad.value = false
+  }
+}
 
 /** 正在编辑重命名的会话 ID */
 const editingId = ref<string | null>(null)
@@ -111,7 +123,7 @@ function handleEditKeydown(e: KeyboardEvent, id: string) {
             <i class="fas fa-comments"></i> {{ t('session.title') }}
           </h2>
           <div class="header-actions">
-            <button class="btn-new" @click="handleCreate" :title="t('session.newTitle')">
+            <button class="btn-new" :disabled="!sessionStore.ready" @click="handleCreate" :title="t('session.newTitle')">
               <i class="fas fa-plus"></i> {{ t('session.new') }}
             </button>
             <span class="session-count">{{ t('session.count', { n: sessionStore.sessionList.length }) }}</span>
@@ -122,7 +134,10 @@ function handleEditKeydown(e: KeyboardEvent, id: string) {
         <!-- 存储告警：配额满时提示用户，避免历史静默丢失 -->
         <div v-if="sessionStore.persistError" class="session-storage-warning" role="alert" data-pet-solid data-selectable>
           <i class="fas fa-triangle-exclamation"></i>
-          <span>{{ t('session.storageFullWarning') }}</span>
+          <span>{{ t(sessionStore.ready ? 'session.storageFullWarning' : 'session.loadFailed') }}</span>
+          <button v-if="!sessionStore.ready" class="btn-new" type="button" :disabled="retryingLoad" @click="retryLoad">
+            {{ t('common.retry') }}
+          </button>
         </div>
 
         <!-- 会话列表 -->

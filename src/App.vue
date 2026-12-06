@@ -135,6 +135,10 @@ function onCanvasHeightKeydown(event: KeyboardEvent) {
 
 /** 打开对话框（历史随对话框展开）；会话/换角色等其它浮层互斥关闭 */
 function openChat() {
+  if (!sessionStore.ready) {
+    showSession.value = true
+    return
+  }
   if (noCharacter.value) {
     openSettingsWindow('character')
     return
@@ -303,6 +307,12 @@ const showConfigTodo = computed(() =>
   && !apiConfigured.value && !noCharacter.value,
 )
 
+watch(() => sessionStore.ready, ready => {
+  if (!ready || !charReady.value || onboardingDone.value || onboardingDismissed.value) return
+  showSession.value = false
+  showOnboarding.value = true
+})
+
 // ── 聊天展示 ──
 /** 上下文预算悬浮详情（输入框底栏圆环用） */
 const contextDetail = computed(() => t('chat.history.contextDetail', {
@@ -321,7 +331,8 @@ onMounted(async () => {
   // 改以主窗口的配置待办入口恢复（仅主窗口）。
   onboardingDone.value = isOnboardingDone()
   onboardingDismissed.value = isOnboardingDismissed()
-  showOnboarding.value = !onboardingDone.value && !onboardingDismissed.value
+  showOnboarding.value = sessionStore.ready && !onboardingDone.value && !onboardingDismissed.value
+  if (sessionStore.persistError && !sessionStore.ready) showSession.value = true
   // 角色和会话状态均已恢复，此时再挂载渲染器，首帧即为正确角色。
   charReady.value = true
 
@@ -378,6 +389,10 @@ function handleCharacterClick() {
 }
 
 async function handleSend(payload: ChatInputPayload): Promise<boolean> {
+  if (!sessionStore.ready) {
+    showSession.value = true
+    return false
+  }
   if (noCharacter.value || chat.isProcessing) return false
   if (!charStore.hasActiveRenderer()) return false
   // 消息一经接受立即收起对话框（历史折叠回一条消息高度），不等生成完成；
@@ -495,7 +510,7 @@ async function handleSelectCharacter(charId: string) {
             <i class="fas fa-comment btn-icon"></i>
             <span class="btn-label">{{ t('app.toolbar.chat') }}</span>
           </button>
-          <button class="tool-btn" :disabled="chat.isProcessing || noCharacter" @click="toggleSessionPanel"
+          <button class="tool-btn" :disabled="chat.isProcessing || (noCharacter && !sessionStore.persistError)" @click="toggleSessionPanel"
             :aria-label="t('app.toolbar.session')">
             <i class="fas fa-comments btn-icon"></i>
             <span class="btn-label">{{ t('app.toolbar.session') }}</span>
