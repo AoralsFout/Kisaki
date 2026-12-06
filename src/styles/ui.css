@@ -57,6 +57,8 @@
 
 /* ===== 代码与诊断文本 ===== */
 .code-block {
+  --scrollbar-size: 7px;
+  --scrollbar-inset: 2px;
   box-sizing: border-box;
   margin: 0;
   font-family: var(--font-code);
@@ -76,15 +78,50 @@
   letter-spacing: inherit;
 }
 
-/* 滚动条颜色由共享层提供，容器拥有布局和滚动行为。 */
-:where(.ui-scrollbar, .code-block, .mgr-textarea) {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb, var(--c-text-muted)) var(--scrollbar-track, var(--c-bg));
+.ui-scrollbar-compact {
+  --scrollbar-size: 4px;
 }
 
 .ui-scrollbar-light {
   --scrollbar-thumb: var(--c-border-strong);
-  --scrollbar-track: var(--c-bubble-light);
+  --scrollbar-thumb-hover: var(--c-bg);
+}
+
+/* 滚动条外观由共享层提供，容器拥有布局和滚动行为。 */
+@media not (forced-colors: active) {
+  :where(.ui-scrollbar, .code-block, .mgr-textarea) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb, var(--c-text-muted)) transparent;
+  }
+
+  @supports selector(::-webkit-scrollbar) {
+    /* 标准属性取非 auto 值时，WebView 会忽略滚动条伪元素。 */
+    :where(.ui-scrollbar, .code-block, .mgr-textarea) {
+      scrollbar-width: auto;
+      scrollbar-color: auto;
+    }
+
+    :where(.ui-scrollbar, .code-block, .mgr-textarea)::-webkit-scrollbar {
+      width: var(--scrollbar-size, 6px);
+      height: var(--scrollbar-size, 6px);
+    }
+
+    :where(.ui-scrollbar, .code-block, .mgr-textarea)::-webkit-scrollbar-thumb {
+      border: var(--scrollbar-inset, 0) solid transparent;
+      border-radius: var(--radius-pill);
+      background: var(--scrollbar-thumb, var(--c-text-muted));
+      background-clip: padding-box;
+    }
+
+    :where(.ui-scrollbar, .code-block, .mgr-textarea)::-webkit-scrollbar-thumb:hover {
+      background-color: var(--scrollbar-thumb-hover, var(--c-text-secondary));
+    }
+
+    :where(.ui-scrollbar, .code-block, .mgr-textarea)::-webkit-scrollbar-track,
+    :where(.ui-scrollbar, .code-block, .mgr-textarea)::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+  }
 }
 
 /* ===== 分区 ===== */

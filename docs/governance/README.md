@@ -75,7 +75,7 @@ Rust 侧 `lib.rs` 注册命令、插件和窗口事件。下表列出生产模�
 | 语音合成与播放 | `TtsPlaybackOrchestrator`、`TtsEngine`、两个 provider 与多种 sink | CosyVoice、GPT-SoVITS 各自适配协议。角色管理页注入音色查询、试听、取消与文件选择端口，试听经共享通道使用草稿选择和保存的服务凭据。原生 Channel 隔离流请求。WebView sink 按音频格式与角色能力选取 |
 | 整库备份 | Rust 的备份事务与前端偏好白名单 | 设置暂存，重启后在主窗口提交角色、会话和偏好。事务中断时恢复原数据 |
 | 日志和诊断 | `shared/log-schema-v2.json`、前端 logger、原生 `log.rs` | 共享日志条目 v2 契约，生成 TypeScript 声明和跨端样本。WebView 和 Rust 各自接收运行时日志 |
-| 界面设计与偏好 | `styles/tokens.css`、`styles/ui.css`、`components/ui`、`i18n/locales` | Vue + Pinia + vue-i18n。视图保留窗口布局、焦点和局部表单状态。较旧的 WebView 使用系统滚动条 |
+| 界面设计与偏好 | `styles/tokens.css`、`styles/ui.css`、`components/ui`、`i18n/locales` | Vue + Pinia + vue-i18n。视图保留窗口布局、焦点和局部表单状态。共享样式为支持滚动条伪元素的 WebView 提供定制外观，高对比度模式使用系统样式 |
 | 构建、发布与资产 | `.github/workflows/build.yml`、`scripts`、`characters/release-allowlist.json` | npm + Vite + TypeScript，Cargo + Tauri。CI 在 Windows、macOS、Linux 验证。tag 发布生成安装包、更新清单、校验和与角色包 |
 
 ## 自动验证
