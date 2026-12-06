@@ -4,7 +4,7 @@ import type {
   ToolExecutionContext,
   ToolExecutionPolicy,
 } from '../domain/tools/ports'
-import { isToolSettingEnabled } from './toolPolicy'
+import { isToolApprovalAvailable, isToolSettingEnabled } from './toolPolicy'
 import { getTool } from './registry'
 import { approveCommandExecution, prepareCommandExecution } from './tools/command'
 import { ToolExecutionFailure } from '../domain/tools/ports'
@@ -22,14 +22,20 @@ export const toolExecutionPolicy: ToolExecutionPolicy = {
       )
     }
 
-    if (descriptor?.approval === 'screen-capture') {
-      if (!isToolSettingEnabled('screenCapture')) {
+    const approval = descriptor?.approval
+    if (approval === 'screen-capture' || approval === 'command') {
+      prepared.checkPermission = () => {
+        if (isToolApprovalAvailable(approval)) return
         throw new ToolExecutionFailure(
-          '屏幕截图权限当前未开启，未执行。请提示用户在「设置 → 权限」中开启后再重试。',
-          'SCREEN_CAPTURE_DISABLED',
+          approval === 'screen-capture' ? '屏幕截图权限已关闭，未执行。' : '命令权限已关闭，未执行。',
+          approval === 'screen-capture' ? 'SCREEN_CAPTURE_DISABLED' : 'COMMAND_DISABLED',
           true,
         )
       }
+      prepared.checkPermission()
+    }
+
+    if (approval === 'screen-capture') {
       prepared.approval = {
         kind: 'screen-capture',
         id: call.id,

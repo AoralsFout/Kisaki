@@ -57,6 +57,60 @@ describe('ToolExecutionCoordinator', () => {
     expect(executedContext).toBe(context)
   })
 
+  it('权限撤销后关闭等待确认的请求并返回撤销原因', async () => {
+    const gateway = new ApprovalGateway()
+    gateway.subscribe(request => { if (request) gateway.revokePending() })
+    const execute = vi.fn()
+    const coordinator = new ToolExecutionCoordinator({
+      approvalGateway: gateway,
+      policy: {
+        prepare: async input => ({
+          call: input,
+          approval: {
+            kind: 'screen-capture', id: input.id, toolName: input.name, args: input.arguments,
+            target: 'cursor_monitor', includeKisaki: false, allowedDecisions: ['allow', 'reject'],
+          },
+        }),
+      },
+      execute,
+    })
+    const context = { signal: new AbortController().signal, sessionApproval: false, workspaceGrantId: 'grant-A' }
+
+    await expect(coordinator.execute(call, context)).resolves.toMatchObject({ code: 'TOOL_PERMISSION_REVOKED' })
+    expect(gateway.current()).toBeNull()
+    expect(execute).not.toHaveBeenCalled()
+  })
+
+  it('异步授权期间关闭权限会在派发前再次检查', async () => {
+    const gate = deferred()
+    const entered = deferred()
+    let enabled = true
+    const execute = vi.fn()
+    const coordinator = new ToolExecutionCoordinator({
+      approvalGateway: new ApprovalGateway(),
+      policy: {
+        prepare: async input => ({
+          call: input,
+          authorize: async () => {
+            entered.resolve()
+            await gate.promise
+            return input
+          },
+          checkPermission: () => { if (!enabled) throw new Error('权限已关闭') },
+        }),
+      },
+      execute,
+    })
+    const context = { signal: new AbortController().signal, sessionApproval: false, workspaceGrantId: 'grant-A' }
+    const pending = coordinator.execute(call, context)
+    await entered.promise
+    enabled = false
+    gate.resolve()
+
+    await expect(pending).resolves.toMatchObject({ code: 'TOOL_PERMISSION_REVOKED' })
+    expect(execute).not.toHaveBeenCalled()
+  })
+
   it('never checkpoints or executes after rejection', async () => {
     const gateway = new ApprovalGateway()
     gateway.subscribe(request => { if (request) gateway.resolve('reject') })

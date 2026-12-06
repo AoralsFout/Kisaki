@@ -6,8 +6,7 @@
  */
 import type { Tool } from './tool'
 import type { ToolCatalogContext, ToolDefinition, ToolOutput } from '../domain/tools/contracts'
-import { isToolSettingEnabled } from './toolPolicy'
-import { EXPERIMENTAL_COMMAND_AVAILABLE } from '../constants'
+import { isToolApprovalAvailable } from './toolPolicy'
 import { createLogger } from '../utils/logger'
 
 const log = createLogger('AgentRegistry')
@@ -51,17 +50,7 @@ export function getDefinitions(context: ToolCatalogContext): ToolDefinition[] {
     // 没有工作区能力时不把文件/命令工具发送给模型，减少 token 和误调用。
     if (context.workspaceGrantId === null && t.policy?.requiresWorkspace) continue
 
-    // ② 任务执行默认关闭（无 OS 沙箱、风险最高），需用户在设置中显式开启
-    if (
-      t.policy?.approval === 'command'
-      && (!EXPERIMENTAL_COMMAND_AVAILABLE || !isToolSettingEnabled('command'))
-    ) continue
-
-    // 截屏工具默认不暴露；用户开启后，每次调用仍须经过专用确认卡。
-    if (
-      t.policy?.approval === 'screen-capture'
-      && !isToolSettingEnabled('screenCapture')
-    ) continue
+    if (!isToolApprovalAvailable(t.policy?.approval)) continue
 
     const def = JSON.parse(JSON.stringify(t.definition))
     const props = def.function?.parameters?.properties

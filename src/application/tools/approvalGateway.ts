@@ -8,11 +8,13 @@ export type {
   ScreenCaptureApprovalRequest,
 } from '../../domain/tools/ports'
 
+type ApprovalOutcome = ApprovalDecision | 'revoked'
+
 type ApprovalListener = (request: ApprovalRequest | null) => void
 
 interface PendingApproval {
   request: ApprovalRequest
-  finish: (decision: ApprovalDecision) => void
+  finish: (decision: ApprovalOutcome) => void
 }
 
 /**
@@ -38,13 +40,13 @@ export class ApprovalGateway {
     return () => this.listeners.delete(listener)
   }
 
-  request(request: ApprovalRequest, signal: AbortSignal): Promise<ApprovalDecision> {
+  request(request: ApprovalRequest, signal: AbortSignal): Promise<ApprovalOutcome> {
     this.rejectPending()
     if (signal.aborted) return Promise.resolve('reject')
 
     return new Promise(resolve => {
       let settled = false
-      const finish = (decision: ApprovalDecision) => {
+      const finish = (decision: ApprovalOutcome) => {
         if (settled) return
         settled = true
         clearTimeout(timeoutId)
@@ -76,6 +78,10 @@ export class ApprovalGateway {
 
   rejectPending(): void {
     this.pending?.finish('reject')
+  }
+
+  revokePending(): void {
+    this.pending?.finish('revoked')
   }
 
   private publish(): void {

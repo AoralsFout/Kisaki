@@ -73,6 +73,7 @@ export interface PreparedToolExecution {
   approval?: ApprovalRequest
   checkpointPath?: string
   authorize?: () => Promise<ToolCall>
+  checkPermission?: () => void
 }
 
 export interface ToolExecutionPolicy {

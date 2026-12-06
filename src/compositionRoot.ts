@@ -116,6 +116,15 @@ export async function composeConversationAssembly(
     })
   })
 
+  const [{ isToolApprovalAvailable }, { subscribeSettingsChange }] = await Promise.all([
+    import('./agent/toolPolicy'),
+    import('./application/settings/settingsChangeStream'),
+  ])
+  subscribeSettingsChange(() => {
+    const request = approvalGateway.current()
+    if (request && !isToolApprovalAvailable(request.kind)) approvalGateway.revokePending()
+  })
+
   const characterRuntime = new CharacterStoreToolRuntimePort(pinia)
   const ports: ConversationSessionPorts = {
     model: overrides.model ?? new AiModelClient(),

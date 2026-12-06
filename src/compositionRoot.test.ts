@@ -14,6 +14,7 @@ import type { ProtocolToolCall } from './application/conversation/toolCallBatch'
 import { composeApplication, composeConversationAssembly, type ConversationAssembly } from './compositionRoot'
 import { useChatStore } from './stores/chat'
 import { useSessionStore } from './stores/session'
+import { setToolSettingEnabled } from './agent/toolPolicy'
 
 const { invokeMock, isTauriWebView } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
@@ -95,6 +96,19 @@ describe('组合根装配', () => {
     expect(store.ready).toBe(true)
     expect(store.currentSessionId).toBeTruthy()
     expect(invokeMock.mock.calls.some(([command]) => command.startsWith('sessions_v2_'))).toBe(false)
+  })
+
+  it('全局截图权限关闭后撤销组合根的待确认请求', async () => {
+    setToolSettingEnabled('screenCapture', true)
+    const pending = assembly.approvalGateway.request({
+      kind: 'screen-capture', id: 'capture-1', toolName: 'capture_screen', args: {},
+      target: 'cursor_monitor', includeKisaki: false, allowedDecisions: ['allow', 'reject'],
+    }, new AbortController().signal)
+
+    setToolSettingEnabled('screenCapture', false)
+
+    await expect(pending).resolves.toBe('revoked')
+    expect(assembly.approvalGateway.current()).toBeNull()
   })
 
   it('装配出 11 个端口的对话回合，缺一不可', () => {

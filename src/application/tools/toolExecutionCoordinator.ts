@@ -26,6 +26,7 @@ export class ToolExecutionCoordinator {
     let prepared: PreparedToolExecution
     try {
       prepared = await this.options.policy.prepare(call, context)
+      prepared.checkPermission?.()
     } catch (error) {
       return this.fromError(call, error, '工具准备失败', 'TOOL_PREPARATION_FAILED')
     }
@@ -34,6 +35,9 @@ export class ToolExecutionCoordinator {
 
     if (prepared.approval) {
       const decision = await this.options.approvalGateway.request(prepared.approval, context.signal)
+      if (decision === 'revoked') {
+        return this.failure(call, '工具权限已关闭，待确认的请求已撤销。', 'TOOL_PERMISSION_REVOKED', false)
+      }
       if (decision === 'reject') {
         const target = prepared.approval.kind === 'screen-capture' ? '屏幕截图'
           : prepared.approval.kind === 'file' ? '文件操作'
@@ -62,6 +66,11 @@ export class ToolExecutionCoordinator {
     }
 
     if (context.signal.aborted) return this.failure(call, '工具执行已取消。', 'EXECUTION_CANCELLED', false)
+    try {
+      prepared.checkPermission?.()
+    } catch (error) {
+      return this.fromError(call, error, '工具权限已关闭', 'TOOL_PERMISSION_REVOKED')
+    }
     return this.options.execute(prepared.call, context)
   }
 
