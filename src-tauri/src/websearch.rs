@@ -5,7 +5,65 @@
 //! 不经过 WebView 网络栈。前端 `searchHttp.ts` 优先调用本命令。
 
 use std::collections::HashMap;
+use std::sync::Mutex;
 use std::time::Duration;
+
+use futures_util::future::{select, Either};
+use tauri::ipc::Channel;
+use tokio::sync::oneshot;
+use uuid::Uuid;
+
+type RequestKey = (String, Uuid);
+
+#[derive(Default)]
+pub(crate) struct SearchRequests {
+    active: Mutex<HashMap<RequestKey, Option<oneshot::Sender<()>>>>,
+}
+
+impl SearchRequests {
+    fn start(&self, key: &RequestKey) -> Result<oneshot::Receiver<()>, String> {
+        let mut active = self.active.lock().map_err(|_| "搜索注册表不可用")?;
+        if active.contains_key(key) {
+            return Err("搜索请求已存在".into());
+        }
+        let (cancel, cancelled) = oneshot::channel();
+        active.insert(key.clone(), Some(cancel));
+        Ok(cancelled)
+    }
+
+    fn cancel(&self, key: &RequestKey) {
+        let sender = self
+            .active
+            .lock()
+            .ok()
+            .and_then(|mut active| active.get_mut(key).and_then(Option::take));
+        if let Some(sender) = sender {
+            let _ = sender.send(());
+        }
+    }
+
+    fn remove(&self, key: &RequestKey) {
+        if let Ok(mut active) = self.active.lock() {
+            active.remove(key);
+        }
+    }
+}
+
+#[tauri::command]
+pub(crate) fn web_search_cancel(
+    window: tauri::WebviewWindow,
+    requests: tauri::State<'_, SearchRequests>,
+    request_id: String,
+) -> Result<(), String> {
+    let key = search_request_key(window.label(), &request_id)?;
+    requests.cancel(&key);
+    Ok(())
+}
+
+fn search_request_key(window: &str, request_id: &str) -> Result<RequestKey, String> {
+    let id = Uuid::parse_str(request_id).map_err(|_| "无效的搜索请求 ID")?;
+    Ok((window.to_owned(), id))
+}
 
 /// 搜索响应体大小上限（10 MiB），防超大响应撑爆内存
 const MAX_RESPONSE_BYTES: usize = 10 * 1024 * 1024;
@@ -43,6 +101,31 @@ fn err_chain(e: &dyn std::error::Error) -> String {
 /// - `body`：POST 的 JSON 字符串
 #[tauri::command]
 pub(crate) async fn web_search_fetch(
+    window: tauri::WebviewWindow,
+    requests: tauri::State<'_, SearchRequests>,
+    request_id: String,
+    started: Channel<()>,
+    url: String,
+    method: Option<String>,
+    headers: Option<HashMap<String, String>>,
+    body: Option<String>,
+) -> Result<String, String> {
+    let key = search_request_key(window.label(), &request_id)?;
+    let cancelled = requests.start(&key)?;
+    if started.send(()).is_err() {
+        requests.remove(&key);
+        return Err("无法通知窗口搜索已启动".into());
+    }
+    let pending = Box::pin(fetch_search(url, method, headers, body));
+    let result = match select(pending, cancelled).await {
+        Either::Left((result, _)) => result,
+        Either::Right(_) => Err("搜索已取消".into()),
+    };
+    requests.remove(&key);
+    result
+}
+
+async fn fetch_search(
     url: String,
     method: Option<String>,
     headers: Option<HashMap<String, String>>,
@@ -105,4 +188,30 @@ pub(crate) async fn web_search_fetch(
     }
 
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancels_only_the_request_owned_by_that_window() {
+        let requests = SearchRequests::default();
+        let id = Uuid::new_v4();
+        let main = ("main".to_string(), id);
+        let settings = ("settings".to_string(), id);
+        let mut main_wait = requests.start(&main).unwrap();
+        let mut settings_wait = requests.start(&settings).unwrap();
+
+        requests.cancel(&settings);
+
+        assert_eq!(settings_wait.try_recv(), Ok(()));
+        assert_eq!(
+            main_wait.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        );
+        assert!(requests.start(&settings).is_err());
+        requests.remove(&settings);
+        assert!(requests.start(&settings).is_ok());
+    }
 }

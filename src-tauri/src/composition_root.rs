@@ -10,6 +10,7 @@ use tauri::Manager;
 use crate::app_paths::{AppPaths, AppPathsError};
 use crate::command::ExecutionRegistry;
 use crate::tts;
+use crate::websearch::SearchRequests;
 use crate::workspace_grants::WorkspaceGrants;
 
 /// dev 使用项目目录存放角色、日志和会话；生产使用 app data，不复制预置角色。
@@ -70,6 +71,9 @@ pub(crate) fn setup(app: &mut tauri::App) -> Result<Arc<AppPaths>, Box<dyn Error
     }
     if !app.manage(tts::TtsConnectionPool::new()) {
         return Err("TTS 连接池已装配，拒绝重复托管".into());
+    }
+    if !app.manage(SearchRequests::default()) {
+        return Err("搜索注册表已装配，拒绝重复托管".into());
     }
     Ok(paths)
 }

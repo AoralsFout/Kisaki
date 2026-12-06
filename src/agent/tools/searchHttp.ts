@@ -24,6 +24,7 @@ export interface SearchHttpRequest {
   body?: unknown
   /** 超时毫秒，默认 8000（仅 fetch 回退路径生效；Rust 侧固定 10s） */
   timeoutMs?: number
+  signal?: AbortSignal
 }
 
 const telemetry: RequestTelemetrySink = {
@@ -59,6 +60,7 @@ export async function searchHttpJson<T = any>(req: SearchHttpRequest): Promise<T
       body: req.body,
     },
     transport: useProxy ? tauriProxyTransport : fetchTransport,
+    signal: req.signal,
     policy: useProxy
       // Rust 侧已有 10s 客户端超时，前端不再叠加
       ? { ...SEARCH_POLICY, timeoutMs: null }

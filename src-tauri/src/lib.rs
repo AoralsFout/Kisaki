@@ -139,6 +139,7 @@ pub fn run() {
             backup::agent_checkpoint_rollback,
             backup::agent_checkpoint_clear_session,
             websearch::web_search_fetch,
+            websearch::web_search_cancel,
             secure::secure_store_set,
             secure::secure_store_get,
             secure::secure_store_delete,

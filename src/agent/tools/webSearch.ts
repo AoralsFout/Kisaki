@@ -52,9 +52,8 @@ export const webSearchTool: Tool = {
       },
     },
   },
-  handler: async (args) => {
-    // 用 secure 版：主窗口重启后内存解密缓存为空，必须在此解密，否则会把
-    // localStorage 里的「加密 Key」原样发出去 → 搜索服务返回 401。
+  handler: async (args, context) => {
+    const signal = context?.signal
     const config = await loadSearchConfigSecure()
     if (!isSearchConfigValid(config)) {
       return '联网搜索未启用或未配置，请在「设置 → API」中开启并填写搜索服务信息'
@@ -69,7 +68,7 @@ export const webSearchTool: Tool = {
     log.sensitiveDebug("tool_web_search.query_sensitive.debug", "联网搜索词", { query })
 
     try {
-      const hits = await search(config, query, count, timeRange)
+      const hits = await search(config, query, count, timeRange, signal)
       if (!hits.length) {
         log.info("tool_web_search.module.info", "搜索无结果", { query_length: query.length })
         return `未找到关于 "${query}" 的结果`
@@ -83,6 +82,7 @@ export const webSearchTool: Tool = {
       log.info("tool_web_search.module.info", `搜索成功: ${hits.length} 条结果`, { query_length: query.length, hits_length: hits.length })
       return text.slice(0, RESULT_MAX)
     } catch (err) {
+      if (signal?.aborted) return '搜索已取消。'
       const e = err as Error
       if (e.name === 'TimeoutError' || e.name === 'AbortError') {
         log.warn("tool_web_search.module.warn", "搜索超时", undefined, { query_length: query.length })
@@ -113,14 +113,15 @@ async function search(
   query: string,
   count: number,
   timeRange: 'day' | 'week' | 'month' | 'year' | undefined,
+  signal?: AbortSignal,
 ): Promise<SearchHit[]> {
   switch (config.provider) {
     case 'tavily':
-      return searchTavily(config, query, count, timeRange)
+      return searchTavily(config, query, count, timeRange, signal)
     case 'brave':
-      return searchBrave(config, query, count, timeRange)
+      return searchBrave(config, query, count, timeRange, signal)
     case 'searxng':
-      return searchSearxng(config, query, timeRange)
+      return searchSearxng(config, query, timeRange, signal)
     default:
       throw new Error(`未知搜索提供方: ${config.provider}`)
   }
@@ -133,6 +134,7 @@ async function searchTavily(
   query: string,
   count: number,
   timeRange: 'day' | 'week' | 'month' | 'year' | undefined,
+  signal?: AbortSignal,
 ): Promise<SearchHit[]> {
   const body: Record<string, unknown> = {
     query,
@@ -144,6 +146,7 @@ async function searchTavily(
 
   const data = await searchHttpJson<{ results?: Array<{ title?: string; url?: string; content?: string }> }>({
     url: 'https://api.tavily.com/search',
+    signal,
     method: 'POST',
     headers: { Authorization: `Bearer ${config.apiKey}` },
     body,
@@ -163,6 +166,7 @@ async function searchBrave(
   query: string,
   count: number,
   timeRange: 'day' | 'week' | 'month' | 'year' | undefined,
+  signal?: AbortSignal,
 ): Promise<SearchHit[]> {
   // Brave 用 freshness：pd(day)/pw(week)/pm(month)/py(year)
   const freshness = timeRange ? { day: 'pd', week: 'pw', month: 'pm', year: 'py' }[timeRange] : ''
@@ -171,6 +175,7 @@ async function searchBrave(
 
   const data = await searchHttpJson<{ web?: { results?: Array<{ title?: string; url?: string; description?: string }> } }>({
     url: `https://api.search.brave.com/res/v1/web/search?${params.toString()}`,
+    signal,
     method: 'GET',
     headers: { 'X-Subscription-Token': config.apiKey },
   })
@@ -188,6 +193,7 @@ async function searchSearxng(
   config: SearchConfig,
   query: string,
   timeRange: 'day' | 'week' | 'month' | 'year' | undefined,
+  signal?: AbortSignal,
 ): Promise<SearchHit[]> {
   const base = config.baseURL.replace(/\/+$/, '')
   const params = new URLSearchParams({ q: query, format: 'json' })
@@ -195,6 +201,7 @@ async function searchSearxng(
 
   const data = await searchHttpJson<{ results?: Array<{ title?: string; url?: string; content?: string }> }>({
     url: `${base}/search?${params.toString()}`,
+    signal,
     method: 'GET',
   })
 
