@@ -141,7 +141,7 @@ function handleEditKeydown(e: KeyboardEvent, id: string) {
         </div>
 
         <!-- 会话列表 -->
-        <div class="session-list ui-scrollbar ui-scrollbar-legacy-compact">
+        <div class="session-list ui-scrollbar">
           <div v-if="sessionStore.sessionList.length === 0" class="empty-hint">
             {{ t('session.empty') }}
           </div>

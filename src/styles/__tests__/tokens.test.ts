@@ -93,13 +93,10 @@ describe('shared ui stylesheet', () => {
     expect(preTags.filter(tag => !/class=["'][^"']*\bcode-block\b/.test(tag))).toEqual([])
   })
 
-  it('滚动条样式由共享层统一提供，并保留旧 WebView 回退', () => {
+  it('滚动条样式由共享层统一提供，无需供应商私有样式', () => {
     expect(css).toContain('scrollbar-width: thin')
     expect(css).toContain('scrollbar-color: var(--scrollbar-thumb')
-    const fallback = css.match(/@supports not \(scrollbar-color: auto\) \{([\s\S]*?)\n\}/)?.[1]
-    expect(fallback).toContain('scrollbar-width: auto')
-    expect(fallback).toContain('::-webkit-scrollbar-thumb')
-    expect(fallback).toContain('::-webkit-scrollbar-track')
+    expect(css).not.toContain('::-webkit-scrollbar')
     const components = vueFiles(resolve(process.cwd(), 'src', 'components'))
     const localScrollbarRule = /::-webkit-scrollbar|\bscrollbar-(?:width|color)\s*:/
     expect(components.filter(path => localScrollbarRule.test(readFileSync(path, 'utf8')))).toEqual([])

@@ -319,7 +319,7 @@ watch(expanded, async (v) => {
   <div v-if="visible" ref="historyRef"
     :class="['chat-history', { expanded, 'session-switching': sessionSwitching, 'latest-overflowing': latestOverflowing }]"
     data-pet-solid @wheel="onWheel">
-    <div ref="listRef" class="message-list ui-scrollbar ui-scrollbar-legacy-compact ui-scrollbar-light">
+    <div ref="listRef" class="message-list ui-scrollbar ui-scrollbar-light">
       <div v-for="msg in chat.messages" :key="msg.id" class="history-item">
         <!-- 头部：角色/时间 + 回档（用户消息） -->
         <div class="item-header">

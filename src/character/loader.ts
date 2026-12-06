@@ -7,7 +7,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { createLogger } from '../utils/logger'
-import { CHARACTER_DEFINITION_VERSION, type CharacterData, type CharacterSummary, type RenderKind } from '../domain/character/definition'
+import { CHARACTER_DEFINITION_VERSION, type CharacterData, type CharacterSummary } from '../domain/character/definition'
 
 const log = createLogger('CharLoader')
 
@@ -76,31 +76,12 @@ async function loadPrompt(id: string): Promise<string> {
   return ''
 }
 
-/** 数据迁移：将旧版本角色数据升级到最新格式 */
-export function migrateCharacterData(raw: Record<string, unknown>): CharacterData {
-  const version = (raw.version as number) || 0
-  let data = { ...raw } as Record<string, unknown>
-
-  // 升级到最新版：补全缺失字段（v0/v1 → v2）
-  if (version < CHARACTER_DEFINITION_VERSION) {
-    data = {
-      ...data,
-      version: CHARACTER_DEFINITION_VERSION,
-      poses: data.poses || ['standing'],
-      emotions: data.emotions || ['idle'],
-      costumes: data.costumes || ['default'],
-      images: data.images || [],
-      voice: data.voice || '',
-      voiceModel: data.voiceModel || '',
-      voiceLanguage: data.voiceLanguage || 'ja-JP',
-      textLanguage: data.textLanguage || 'zh-CN',
-      // v2：渲染方式，旧角色默认静态立绘
-      render: (data.render as RenderKind) || 'illustration',
-    }
-    log.info("char_loader.migrate_character_data.info", `数据迁移: v${version} → v${CHARACTER_DEFINITION_VERSION}`, { version: version, current_version: CHARACTER_DEFINITION_VERSION })
+export function parseCharacterDefinition(raw: unknown, id: string): CharacterData {
+  const data = raw as CharacterData | null
+  if (!data || data.id !== id || data.version !== CHARACTER_DEFINITION_VERSION || !Array.isArray(data.images)) {
+    throw new Error(`角色 ${id} 的定义不符合 v${CHARACTER_DEFINITION_VERSION} 格式`)
   }
-
-  return data as unknown as CharacterData
+  return data
 }
 
 /** 加载单个角色配置（从 data_dir 读 character.json + prompt.txt） */
@@ -125,7 +106,7 @@ export async function loadCharacterJson(id: string): Promise<CharacterData> {
     throw new Error(`角色 ${id} 配置文件格式异常（期望 JSON）`)
   }
 
-  const data = migrateCharacterData(raw)
+  const data = parseCharacterDefinition(raw, id)
   data.prompt = await loadPrompt(id)
   log.info("char_loader.load_character_json.info", `角色配置已加载: ${id} (${data.name}), ${data.images.length} 张立绘, 提示词 ${data.prompt.length} 字符`, { id: id, data_name: data.name, data_images: data.images.length, data_prompt: data.prompt.length })
   return data

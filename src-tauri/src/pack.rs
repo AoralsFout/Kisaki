@@ -1,9 +1,9 @@
 //! 角色包导入导出的显式目录业务及薄命令适配器。
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Seek, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -117,11 +117,16 @@ pub(crate) fn export(paths: &AppPaths, id: &str, dest_path: &str) -> Result<(), 
     Ok(())
 }
 
+fn valid_definition(bytes: &[u8], id: &str) -> bool {
+    serde_json::from_slice::<serde_json::Value>(bytes).is_ok_and(|value| {
+        value.get("id").and_then(serde_json::Value::as_str) == Some(id)
+            && value.get("version").and_then(serde_json::Value::as_u64) == Some(2)
+    })
+}
+
 /// 从 zip 角色包导入角色到 characters_dir。
 /// 冲突策略：跳过已存在的角色 id（保护用户已改过的角色）。
-/// 角色 id 取自每个 character.json 的 `id` 字段（回退到所在目录名）；
-/// 兼容 `character.json` 在包根、`<id>/character.json`、`<前缀>/<id>/character.json` 等结构，
-/// 以 character.json 所在目录为前缀重映射解压到 characters_dir/<id>。
+/// 每个角色的顶层目录须与 v2 character.json 内的 id 一致。
 /// 安全：enclosed_name 防 zip-slip；id 过 sanitize 校验；解压目标须在 characters_dir 内。
 #[tauri::command]
 pub(crate) fn import_character_pack(
@@ -156,17 +161,19 @@ pub(crate) fn import(paths: &AppPaths, src_path: &str) -> Result<ImportResult, S
         format!("导入角色包: {}（{} 个条目）", src_path, archive.len()),
     );
 
-    // 第一遍：找出所有 character.json。角色 id 以其内部的 `id` 字段为权威来源
-    // （回退到所在目录名），所在目录作为 zip 内前缀用于解压重映射。
-    // 兼容根级 character.json（前缀为空，整包即一个角色）。
-    let mut roots: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let mut roots = BTreeSet::new();
     let mut sample_names: Vec<String> = Vec::new();
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
         let raw_name = entry.name().to_string();
         let enclosed = match entry.enclosed_name() {
-            Some(p) => p.to_path_buf(),
-            None => {
+            Some(p)
+                if p.components()
+                    .all(|part| matches!(part, Component::Normal(_))) =>
+            {
+                p.to_path_buf()
+            }
+            _ => {
                 let _ = crate::log::write_native_log(
                     paths,
                     "warn",
@@ -179,69 +186,38 @@ pub(crate) fn import(paths: &AppPaths, src_path: &str) -> Result<ImportResult, S
         if sample_names.len() < 20 {
             sample_names.push(enclosed.to_string_lossy().replace('\\', "/"));
         }
-        if !enclosed
+        if enclosed
             .file_name()
-            .map(|f| f == "character.json")
-            .unwrap_or(false)
+            .is_none_or(|name| name != "character.json")
         {
             continue;
         }
-        // 角色根前缀 = character.json 所在目录（根级则为空路径）
-        let prefix = enclosed
-            .parent()
-            .map(|p| p.to_path_buf())
-            .unwrap_or_default();
-        // 优先取 character.json 内的 id 字段；回退到所在目录名
-        let content = match read_entry_limited(&mut entry, MAX_MANIFEST_JSON_BYTES as u64) {
-            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-            Err(e) => {
+        let Some(id) = enclosed.parent().and_then(Path::to_str) else {
+            continue;
+        };
+        if enclosed.components().count() != 2 || sanitize_path_component(id).is_err() {
+            continue;
+        }
+        let content = read_entry_limited(&mut entry, MAX_MANIFEST_JSON_BYTES as u64);
+        match content {
+            Ok(bytes) if valid_definition(&bytes, id) => {
+                roots.insert(id.to_owned());
+            }
+            _ => {
                 let _ = crate::log::write_native_log(
                     paths,
                     "warn",
                     "Pack",
-                    format!("character.json 读取失败，跳过: {}", e),
+                    format!("跳过无效的 v2 角色定义: {raw_name}"),
                 );
-                continue;
             }
-        };
-        let id_from_json = serde_json::from_str::<serde_json::Value>(&content)
-            .ok()
-            .and_then(|v| {
-                v.get("id")
-                    .and_then(|x| x.as_str())
-                    .map(|s| s.trim().to_string())
-            })
-            .filter(|s| !s.is_empty());
-        let id = match id_from_json.or_else(|| {
-            enclosed
-                .parent()
-                .and_then(|p| p.file_name())
-                .map(|os| os.to_string_lossy().to_string())
-        }) {
-            Some(id) => id,
-            None => {
-                let _ = crate::log::write_native_log(
-                    paths,
-                    "warn",
-                    "Pack",
-                    format!("{} 无 id 字段且位于包根，跳过", raw_name),
-                );
-                continue;
-            }
-        };
-        let _ = crate::log::write_native_log(
-            paths,
-            "debug",
-            "Pack",
-            format!("发现角色: id={} 前缀=\"{}\"", id, prefix.display()),
-        );
-        roots.insert(id, prefix);
+        }
     }
 
     if roots.is_empty() {
         return Err(format!(
             "角色包中未找到 <角色id>/character.json。包内条目示例：[{}]。\
-             请确保 zip 内每个角色是一个以角色 id 命名的文件夹（其中含 character.json）。",
+             请确保每个顶层角色目录都含与目录同名的 id 和版本为 2 的 character.json。",
             sample_names.join(", ")
         ));
     }
@@ -249,45 +225,35 @@ pub(crate) fn import(paths: &AppPaths, src_path: &str) -> Result<ImportResult, S
     // 决定导入 / 跳过
     let mut imported: Vec<String> = Vec::new();
     let mut skipped: Vec<String> = Vec::new();
-    let mut to_import: BTreeMap<String, PathBuf> = BTreeMap::new();
-    for (id, prefix) in &roots {
-        if sanitize_path_component(id).is_err() {
-            skipped.push(id.clone());
-        } else if base.join(id).exists() {
-            skipped.push(id.clone()); // 已存在 → 跳过，不覆盖
+    let mut to_import = BTreeSet::new();
+    for id in roots {
+        if base.join(&id).exists() {
+            skipped.push(id);
         } else {
-            to_import.insert(id.clone(), prefix.clone());
+            to_import.insert(id);
         }
     }
 
-    // 第二遍：解压属于 to_import 角色的条目，按角色根前缀重映射到 characters_dir/<id>/...
+    // 第二遍只解压已校验且尚未安装的顶层角色目录。
     let mut total_extracted: u64 = 0;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
         let enclosed = match entry.enclosed_name() {
-            Some(p) => p.to_path_buf(),
-            None => continue,
-        };
-        // 找到此条目所属的待导入角色根（按 zip 内前缀匹配）。
-        // 用「最长前缀优先」：空前缀（根级 character.json）会匹配所有条目，
-        // 必须让更具体的目录前缀胜出，否则根级角色会吞掉嵌套角色的所有条目。
-        let mut mapped: Option<(String, PathBuf)> = None;
-        for (id, prefix) in &to_import {
-            if let Ok(rel) = enclosed.strip_prefix(prefix) {
-                let better = mapped
-                    .as_ref()
-                    .is_none_or(|(_, cur)| rel.components().count() < cur.components().count());
-                if better {
-                    mapped = Some((id.clone(), rel.to_path_buf()));
-                }
+            Some(p)
+                if p.components()
+                    .all(|part| matches!(part, Component::Normal(_))) =>
+            {
+                p.to_path_buf()
             }
-        }
-        let (id, rel) = match mapped {
-            Some(v) => v,
-            None => continue,
+            _ => continue,
         };
-
-        let target = canonical_base.join(&id).join(&rel);
+        let Some(Component::Normal(id)) = enclosed.components().next() else {
+            continue;
+        };
+        if !id.to_str().is_some_and(|id| to_import.contains(id)) {
+            continue;
+        }
+        let target = canonical_base.join(enclosed);
         if !target.starts_with(&canonical_base) {
             continue; // zip-slip 双保险
         }
@@ -309,9 +275,7 @@ pub(crate) fn import(paths: &AppPaths, src_path: &str) -> Result<ImportResult, S
         }
     }
 
-    for id in to_import.keys() {
-        imported.push(id.clone());
-    }
+    imported.extend(to_import);
     imported.sort();
     skipped.sort();
     let _ = crate::log::write_native_log(
@@ -348,12 +312,18 @@ mod tests {
         write_pack(
             &source,
             &[
-                ("safe/character.json", br#"{"id":"safe"}"#),
+                ("safe/character.json", br#"{"id":"safe","version":2}"#),
                 ("safe/prompt.txt", b"safe prompt"),
                 ("safe/../../outside.txt", b"attack"),
                 ("../outside.txt", b"attack"),
-                ("../escaped/character.json", br#"{"id":"escaped"}"#),
-                ("/absolute/character.json", br#"{"id":"absolute"}"#),
+                (
+                    "../escaped/character.json",
+                    br#"{"id":"escaped","version":2}"#,
+                ),
+                (
+                    "/absolute/character.json",
+                    br#"{"id":"absolute","version":2}"#,
+                ),
                 ("evil/character.json", br#"{"id":"../escaped"}"#),
                 ("slash/character.json", br#"{"id":"bad/id"}"#),
                 ("backslash/character.json", br#"{"id":"bad\\id"}"#),
@@ -362,7 +332,7 @@ mod tests {
 
         let result = import(fixture.paths(), &source.to_string_lossy()).unwrap();
         assert_eq!(result.imported, ["safe"]);
-        assert_eq!(result.skipped, ["../escaped", "bad/id", r"bad\id"]);
+        assert!(result.skipped.is_empty());
         assert_eq!(
             character::read_file(fixture.paths(), "safe", "prompt.txt").unwrap(),
             "safe prompt"
@@ -435,7 +405,7 @@ mod tests {
             write_pack(&source, &[("character.json", config.as_bytes())]);
             let error = import(fixture.paths(), &source.to_string_lossy())
                 .err()
-                .expect("根级清单必须给出 id");
+                .expect("根级清单必须在角色目录中");
             assert!(
                 error.starts_with("角色包中未找到 <角色id>/character.json。"),
                 "{error}"
@@ -453,13 +423,13 @@ mod tests {
     fn oversized_manifests_are_skipped_without_blocking_other_characters() {
         let fixture = TempAppPaths::new();
         let source = fixture.root().join("source.zip");
-        let mut oversized = br#"{"id":"oversized"}"#.to_vec();
+        let mut oversized = br#"{"id":"oversized","version":2}"#.to_vec();
         oversized.resize(MAX_MANIFEST_JSON_BYTES + 1, b' ');
         write_pack(
             &source,
             &[
                 ("oversized/character.json", &oversized),
-                ("good/character.json", br#"{"id":"good"}"#),
+                ("good/character.json", br#"{"id":"good","version":2}"#),
                 ("good/prompt.txt", b"kept"),
             ],
         );
@@ -552,7 +522,10 @@ mod tests {
     fn import_recreates_a_missing_character_directory_but_rejects_an_unusable_one() {
         let fixture = TempAppPaths::new();
         let source = fixture.root().join("source.zip");
-        write_pack(&source, &[("kisaki/character.json", br#"{"id":"kisaki"}"#)]);
+        write_pack(
+            &source,
+            &[("kisaki/character.json", br#"{"id":"kisaki","version":2}"#)],
+        );
         fs::remove_dir(fixture.paths().characters_dir()).unwrap();
         let result = import(fixture.paths(), &source.to_string_lossy()).unwrap();
         assert_eq!(result.imported, ["kisaki"]);
@@ -580,7 +553,7 @@ mod tests {
                 fixture.paths(),
                 "shared",
                 "character.json",
-                r#"{"id":"shared"}"#,
+                r#"{"id":"shared","version":2}"#,
             )
             .unwrap();
             character::write_file(fixture.paths(), "shared", "prompt.txt", prompt).unwrap();
@@ -628,12 +601,12 @@ mod tests {
         write_pack(
             &source,
             &[
-                ("gamma/character.json", br#"{"id":"gamma"}"#),
+                ("gamma/character.json", br#"{"id":"gamma","version":2}"#),
                 ("gamma/prompt.txt", b"new"),
-                ("beta/character.json", br#"{"id":"beta"}"#),
+                ("beta/character.json", br#"{"id":"beta","version":2}"#),
                 ("beta/prompt.txt", b"replacement"),
                 ("beta/images/portrait.png", b"replacement"),
-                ("alpha/character.json", br#"{"id":"alpha"}"#),
+                ("alpha/character.json", br#"{"id":"alpha","version":2}"#),
             ],
         );
 
@@ -667,134 +640,20 @@ mod tests {
     }
 
     #[test]
-    fn import_supports_root_and_prefixed_layouts_and_manifest_id_fallbacks() {
-        for (manifest, prompt, config, id) in [
-            (
-                "character.json",
-                "prompt.txt",
-                r#"{"id":"  canonical  "}"#,
-                "canonical",
-            ),
-            ("folder/character.json", "folder/prompt.txt", "{}", "folder"),
-            (
-                "prefix/source/character.json",
-                "prefix/source/prompt.txt",
-                r#"{"id":"canonical"}"#,
-                "canonical",
-            ),
-            (
-                "broken/character.json",
-                "broken/prompt.txt",
-                "not JSON",
-                "broken",
-            ),
-            (
-                "blank/character.json",
-                "blank/prompt.txt",
-                r#"{"id":"  "}"#,
-                "blank",
-            ),
-            (
-                "numeric/character.json",
-                "numeric/prompt.txt",
-                r#"{"id":42}"#,
-                "numeric",
-            ),
+    fn import_requires_the_canonical_layout_and_current_definition() {
+        let fixture = TempAppPaths::new();
+        let source = fixture.root().join("source.zip");
+        for (path, manifest) in [
+            ("character.json", r#"{"id":"a","version":2}"#),
+            ("outer/a/character.json", r#"{"id":"a","version":2}"#),
+            ("a/character.json", r#"{"version":2}"#),
+            ("wrong/character.json", r#"{"id":"a","version":2}"#),
+            ("a/character.json", r#"{"id":"a","version":1}"#),
         ] {
-            let fixture = TempAppPaths::new();
-            let source = fixture.root().join("source.zip");
-            write_pack(
-                &source,
-                &[
-                    (manifest, config.as_bytes()),
-                    (prompt, "角色人设".as_bytes()),
-                ],
-            );
-
-            let result = import(fixture.paths(), &source.to_string_lossy()).unwrap();
-            assert_eq!(result.imported, [id]);
-            assert!(result.skipped.is_empty());
-            assert_eq!(
-                character::read_file(fixture.paths(), id, "character.json").unwrap(),
-                config
-            );
-            assert_eq!(
-                character::read_file(fixture.paths(), id, "prompt.txt").unwrap(),
-                "角色人设"
-            );
-            assert_eq!(character::list(fixture.paths()).unwrap(), [id]);
+            write_pack(&source, &[(path, manifest.as_bytes())]);
+            assert!(import(fixture.paths(), &source.to_string_lossy()).is_err());
         }
-    }
-
-    #[test]
-    fn import_assigns_nested_entries_to_the_most_specific_character_root() {
-        let fixture = TempAppPaths::new();
-        let source = fixture.root().join("source.zip");
-        write_pack(
-            &source,
-            &[
-                ("character.json", br#"{"id":"root"}"#),
-                ("prompt.txt", b"root prompt"),
-                ("nested/character.json", br#"{"id":"child"}"#),
-                ("nested/prompt.txt", b"child prompt"),
-                ("nested/images/portrait.png", &[0, 255]),
-            ],
-        );
-
-        let result = import(fixture.paths(), &source.to_string_lossy()).unwrap();
-        assert_eq!(result.imported, ["child", "root"]);
-        assert!(result.skipped.is_empty());
-        assert_eq!(
-            character::read_file(fixture.paths(), "root", "prompt.txt").unwrap(),
-            "root prompt"
-        );
-        assert_eq!(
-            character::read_file(fixture.paths(), "child", "prompt.txt").unwrap(),
-            "child prompt"
-        );
-        assert_eq!(
-            fs::read(
-                fixture
-                    .paths()
-                    .characters_dir()
-                    .join("child/images/portrait.png")
-            )
-            .unwrap(),
-            [0, 255]
-        );
-        assert!(!fixture
-            .paths()
-            .characters_dir()
-            .join("root/nested")
-            .exists());
-    }
-
-    #[test]
-    fn duplicate_manifest_ids_keep_the_last_archive_prefix() {
-        let fixture = TempAppPaths::new();
-        let source = fixture.root().join("source.zip");
-        write_pack(
-            &source,
-            &[
-                ("first/character.json", br#"{"id":"shared"}"#),
-                ("first/only-first.txt", b"first"),
-                ("last/character.json", br#"{"id":"shared"}"#),
-                ("last/prompt.txt", b"last"),
-            ],
-        );
-
-        let result = import(fixture.paths(), &source.to_string_lossy()).unwrap();
-        assert_eq!(result.imported, ["shared"]);
-        assert!(result.skipped.is_empty());
-        assert_eq!(
-            character::read_file(fixture.paths(), "shared", "prompt.txt").unwrap(),
-            "last"
-        );
-        assert!(!fixture
-            .paths()
-            .characters_dir()
-            .join("shared/only-first.txt")
-            .exists());
+        assert!(character::list(fixture.paths()).unwrap().is_empty());
     }
 
     #[test]
@@ -807,7 +666,7 @@ mod tests {
         fs::create_dir(model.join("empty")).unwrap();
         fs::write(model.join("Model.model3.json"), r#"{"Version":3}"#).unwrap();
         fs::write(model.join("textures/texture.png"), [0, 255, 128]).unwrap();
-        let config = r#"{"id":"kisaki","name":"妃咲","render":"live2d","live2d":{"model":"live2d/Model/Model.model3.json"}}"#;
+        let config = r#"{"id":"kisaki","version":2,"name":"妃咲","render":"live2d","live2d":{"model":"live2d/Model/Model.model3.json"}}"#;
         character::write_file(source.paths(), "kisaki", "character.json", config).unwrap();
         character::write_file(source.paths(), "kisaki", "prompt.txt", "角色人设\n第二行").unwrap();
         character::save_image(source.paths(), "kisaki", "portrait.png", "AQID").unwrap();

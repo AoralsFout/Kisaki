@@ -69,8 +69,6 @@
   tab-size: 2;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  --scrollbar-size: 7px;
-  --scrollbar-inset: 2px;
 }
 
 .code-block code {
@@ -78,47 +76,15 @@
   letter-spacing: inherit;
 }
 
-/* 滚动条共用颜色与回退。容器仍负责布局和滚动行为。 */
+/* 滚动条颜色由共享层提供，容器拥有布局和滚动行为。 */
 :where(.ui-scrollbar, .code-block, .mgr-textarea) {
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb, var(--c-text-muted)) var(--scrollbar-track, var(--c-bg));
 }
 
-/* 支持标准属性的 WebView 使用系统薄条，旧 WebView 可指定紧凑尺寸。 */
-.ui-scrollbar-legacy-compact {
-  --scrollbar-size: 4px;
-}
-
 .ui-scrollbar-light {
   --scrollbar-thumb: var(--c-border-strong);
-  --scrollbar-thumb-hover: var(--c-bg);
   --scrollbar-track: var(--c-bubble-light);
-}
-
-@supports not (scrollbar-color: auto) {
-  :where(.ui-scrollbar, .code-block, .mgr-textarea) {
-    scrollbar-width: auto;
-  }
-
-  :where(.ui-scrollbar, .code-block, .mgr-textarea)::-webkit-scrollbar {
-    width: var(--scrollbar-size, 6px);
-    height: var(--scrollbar-size, 6px);
-  }
-
-  :where(.ui-scrollbar, .code-block, .mgr-textarea)::-webkit-scrollbar-thumb {
-    border: var(--scrollbar-inset, 0) solid transparent;
-    border-radius: var(--radius-pill);
-    background: var(--scrollbar-thumb, var(--c-text-muted));
-    background-clip: padding-box;
-  }
-
-  :where(.ui-scrollbar, .code-block, .mgr-textarea)::-webkit-scrollbar-thumb:hover {
-    background-color: var(--scrollbar-thumb-hover, var(--c-text-secondary));
-  }
-
-  :where(.ui-scrollbar, .code-block, .mgr-textarea)::-webkit-scrollbar-track {
-    background: var(--scrollbar-track, var(--c-bg));
-  }
 }
 
 /* ===== 分区 ===== */
